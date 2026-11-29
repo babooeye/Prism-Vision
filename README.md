@@ -1,3 +1,22 @@
 # Prism Vision
 
-Prism Vision source repository. The complete project snapshot is being published.
+Prism Vision is the planned native desktop computer-vision application. Its custom model is **PrismFormer**, trained from random initialization.
+
+## Repository status
+
+This GitHub repository is being populated incrementally. At this point it contains this status file and the Open Images per-image provenance helper plus its regression test. The complete 58-file project snapshot and local Git history are preserved separately; the rest of the source tree has not yet been pushed here.
+
+## Development boundaries
+
+- Native desktop application and live inference: C++20.
+- Python is permitted for model training, dataset preparation, tests, and export when useful.
+- The final desktop installer must not require Python.
+- ONNX is only a model interchange/deployment format; it does not imply a pretrained or third-party architecture.
+
+## Provenance helper
+
+`training/tools/build_openimages_provenance.py` joins official Open Images image-information CSVs to local exported images and preserves per-image source URL, landing page, stated license, author, and title. It deliberately does not approve training, redistribution, or commercial use automatically.
+
+## Training status
+
+No real Open Images dataset has been downloaded and no real PrismFormer training run or trained weights are claimed yet. Synthetic tests validate pipeline behavior only.
