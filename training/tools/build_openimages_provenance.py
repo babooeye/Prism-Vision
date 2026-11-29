@@ -45,34 +45,48 @@ def build_manifest(dataset_root: Path, split_csvs: dict[str, Path], output: Path
         obtained = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
         counts = {"images": 0, "matched_metadata": 0, "missing_metadata": 0}
         seen_local_ids: dict[str, str] = {}
-        with output.open("w", encoding="utf-8", newline="") as stream:
-            writer = csv.DictWriter(stream, fieldnames=OUTPUT_FIELDS); writer.writeheader()
-            for split in ("train", "validation"):
-                image_dir = dataset_root / "images" / split
-                if not image_dir.is_dir(): continue
-                for image_path in sorted(p for p in image_dir.iterdir() if p.is_file()):
-                    image_id = image_path.stem
-                    previous_path = seen_local_ids.get(image_id)
-                    if previous_path is not None:
-                        raise ValueError(f"duplicate local image ID {image_id!r}: {previous_path} and {image_path}")
-                    seen_local_ids[image_id] = image_path.relative_to(dataset_root).as_posix()
-                    found = db.execute("SELECT payload FROM image_info WHERE image_id=? AND split=?", (image_id, split)).fetchone()
-                    metadata = json.loads(found[0]) if found else {}
-                    counts["images"] += 1
-                    counts["matched_metadata" if found else "missing_metadata"] += 1
-                    writer.writerow({
-                        "source_dataset": "Open Images V7", "image_id": image_id,
-                        "local_path": image_path.relative_to(dataset_root).as_posix(),
-                        "original_url": metadata.get("OriginalURL", ""),
-                        "original_landing_url": metadata.get("OriginalLandingURL", ""),
-                        "license_url": metadata.get("License", ""),
-                        "author": metadata.get("Author", ""), "title": metadata.get("Title", ""),
-                        "obtained_utc": obtained, "annotation_source": "Open Images V7",
-                        "annotation_license": "https://creativecommons.org/licenses/by/4.0/",
-                        "training_use_approved": "", "redistribution_approved": "",
-                        "commercial_use_approved": "", "reviewed_by": "", "review_date": "",
-                        "notes": "Source metadata joined; individual rights review required before training.",
-                    })
+        # Build beside the destination and atomically replace it only after a full
+        # successful write. A validation error must not destroy a previous manifest.
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", newline="", prefix=f".{output.name}.",
+            suffix=".tmp", dir=output.parent, delete=False,
+        ) as temp_output_stream:
+            temp_output = Path(temp_output_stream.name)
+            try:
+                writer = csv.DictWriter(temp_output_stream, fieldnames=OUTPUT_FIELDS)
+                writer.writeheader()
+                for split in ("train", "validation"):
+                    image_dir = dataset_root / "images" / split
+                    if not image_dir.is_dir():
+                        continue
+                    for image_path in sorted(p for p in image_dir.iterdir() if p.is_file()):
+                        image_id = image_path.stem
+                        previous_path = seen_local_ids.get(image_id)
+                        if previous_path is not None:
+                            raise ValueError(f"duplicate local image ID {image_id!r}: {previous_path} and {image_path}")
+                        seen_local_ids[image_id] = image_path.relative_to(dataset_root).as_posix()
+                        found = db.execute("SELECT payload FROM image_info WHERE image_id=? AND split=?", (image_id, split)).fetchone()
+                        metadata = json.loads(found[0]) if found else {}
+                        counts["images"] += 1
+                        counts["matched_metadata" if found else "missing_metadata"] += 1
+                        writer.writerow({
+                            "source_dataset": "Open Images V7", "image_id": image_id,
+                            "local_path": image_path.relative_to(dataset_root).as_posix(),
+                            "original_url": metadata.get("OriginalURL", ""),
+                            "original_landing_url": metadata.get("OriginalLandingURL", ""),
+                            "license_url": metadata.get("License", ""),
+                            "author": metadata.get("Author", ""), "title": metadata.get("Title", ""),
+                            "obtained_utc": obtained, "annotation_source": "Open Images V7",
+                            "annotation_license": "https://creativecommons.org/licenses/by/4.0/",
+                            "training_use_approved": "", "redistribution_approved": "",
+                            "commercial_use_approved": "", "reviewed_by": "", "review_date": "",
+                            "notes": "Source metadata joined; individual rights review required before training.",
+                        })
+                temp_output_stream.flush()
+                temp_output_stream.close()
+                temp_output.replace(output)
+            finally:
+                temp_output.unlink(missing_ok=True)
         return counts
     finally:
         db.close()
