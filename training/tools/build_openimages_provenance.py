@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse, csv, json, sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
+import tempfile
 from typing import Iterable
 
 FIELDS = ("ImageID", "OriginalURL", "OriginalLandingURL", "License", "Author", "Title", "OriginalSize", "OriginalMD5", "Rotation")
@@ -26,8 +27,9 @@ def _iter_image_info(path: Path) -> Iterable[dict[str, str]]:
 
 def build_manifest(dataset_root: Path, split_csvs: dict[str, Path], output: Path) -> dict[str, int]:
     output.parent.mkdir(parents=True, exist_ok=True)
-    db_path = output.with_suffix(output.suffix + ".sqlite3")
-    if db_path.exists(): db_path.unlink()
+    # Keep the scratch index isolated: never delete a user file next to the manifest.
+    with tempfile.NamedTemporaryFile(prefix="prismvision-openimages-", suffix=".sqlite3") as temp_db:
+        db_path = Path(temp_db.name)
     db = sqlite3.connect(db_path)
     try:
         db.execute("CREATE TABLE image_info (image_id TEXT PRIMARY KEY, split TEXT NOT NULL, payload TEXT NOT NULL)")
@@ -64,8 +66,7 @@ def build_manifest(dataset_root: Path, split_csvs: dict[str, Path], output: Path
         return counts
     finally:
         db.close()
-        try: db_path.unlink()
-        except FileNotFoundError: pass
+        db_path.unlink(missing_ok=True)
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
