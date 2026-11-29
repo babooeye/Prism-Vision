@@ -106,3 +106,32 @@ def test_duplicate_metadata_csv_headers_are_rejected(tmp_path):
     import pytest
     with pytest.raises(ValueError, match="duplicate CSV column names"):
         build_manifest(root, {"train": csv_path, "validation": csv_path}, root / "manifest.csv")
+
+
+def test_require_metadata_rejects_unmatched_images_without_replacing_manifest(tmp_path):
+    root = tmp_path / "dataset"
+    (root / "images/train").mkdir(parents=True)
+    (root / "images/train/unmatched.jpg").write_bytes(b"image")
+    train_csv, val_csv = tmp_path / "train.csv", tmp_path / "val.csv"
+    _write_info(train_csv, "some-other-id", license_url="https://example/license")
+    _write_info(val_csv, "another-id", license_url="https://example/license")
+    output = root / "image_provenance.csv"
+    output.write_text("known-good-manifest\\n", encoding="utf-8")
+
+    import pytest
+    with pytest.raises(ValueError, match="missing Open Images metadata"):
+        build_manifest(root, {"train": train_csv, "validation": val_csv}, output, require_metadata=True)
+
+    assert output.read_text(encoding="utf-8") == "known-good-manifest\\n"
+    assert list(root.glob(".image_provenance.csv.*.tmp")) == []
+
+
+def test_unsupported_split_names_are_rejected_before_writing(tmp_path):
+    root = tmp_path / "dataset"
+    output = root / "image_provenance.csv"
+
+    import pytest
+    with pytest.raises(ValueError, match="unsupported dataset splits"):
+        build_manifest(root, {"test": tmp_path / "test.csv"}, output)
+
+    assert not output.exists()
