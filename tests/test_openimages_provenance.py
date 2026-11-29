@@ -38,7 +38,37 @@ def test_provenance_builder_does_not_delete_adjacent_sqlite_file(tmp_path):
     sidecar = output.with_suffix(output.suffix + ".sqlite3")
     sidecar.write_bytes(b"keep this unrelated user file")
 
-    build_manifest(root, {"train": train_csv, "validation": tmp_path / "missing.csv"}, output)
+    val_csv = tmp_path / "validation.csv"
+    _write_info(val_csv, "different-id", license_url="https://example/license")
+    build_manifest(root, {"train": train_csv, "validation": val_csv}, output)
 
     assert sidecar.read_bytes() == b"keep this unrelated user file"
 
+
+def test_duplicate_source_image_ids_are_rejected(tmp_path):
+    root = tmp_path / "dataset"
+    (root / "images/train").mkdir(parents=True)
+    train_csv = tmp_path / "train.csv"
+    _write_info(train_csv, "duplicate-id", license_url="https://example/license")
+    with train_csv.open("a", encoding="utf-8", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(["duplicate-id", "https://images.example/b.jpg", "https://example/other", "https://example/license", "B. Author", "Another photo", "10", "def", "0"])
+
+    import pytest
+    with pytest.raises(ValueError, match="duplicate Open Images ImageID"):
+        build_manifest(root, {"train": train_csv, "validation": train_csv}, root / "manifest.csv")
+
+
+def test_duplicate_local_image_ids_are_rejected(tmp_path):
+    root = tmp_path / "dataset"
+    train_dir = root / "images/train"
+    train_dir.mkdir(parents=True)
+    (train_dir / "same-id.jpg").write_bytes(b"one")
+    (train_dir / "same-id.png").write_bytes(b"two")
+    train_csv, val_csv = tmp_path / "train.csv", tmp_path / "val.csv"
+    _write_info(train_csv, "same-id", license_url="https://example/license")
+    _write_info(val_csv, "other-id", license_url="https://example/license")
+
+    import pytest
+    with pytest.raises(ValueError, match="duplicate local image ID"):
+        build_manifest(root, {"train": train_csv, "validation": val_csv}, root / "manifest.csv")
