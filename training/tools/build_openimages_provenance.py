@@ -28,7 +28,10 @@ def _iter_image_info(path: Path) -> Iterable[dict[str, str]]:
             if image_id:
                 yield {field: (row.get(field) or "").strip() for field in FIELDS}
 
-def build_manifest(dataset_root: Path, split_csvs: dict[str, Path], output: Path) -> dict[str, int]:
+def build_manifest(dataset_root: Path, split_csvs: dict[str, Path], output: Path, *, require_metadata: bool = False) -> dict[str, int]:
+    unsupported_splits = set(split_csvs) - {"train", "validation"}
+    if unsupported_splits:
+        raise ValueError(f"unsupported dataset splits: {', '.join(sorted(unsupported_splits))}; expected train and/or validation")
     output.parent.mkdir(parents=True, exist_ok=True)
     # Keep the scratch index isolated: never delete a user file next to the manifest.
     with tempfile.NamedTemporaryFile(prefix="prismvision-openimages-", suffix=".sqlite3") as temp_db:
@@ -69,6 +72,8 @@ def build_manifest(dataset_root: Path, split_csvs: dict[str, Path], output: Path
                             raise ValueError(f"duplicate local image ID {image_id!r}: {previous_path} and {image_path}")
                         seen_local_ids[image_id] = image_path.relative_to(dataset_root).as_posix()
                         found = db.execute("SELECT payload FROM image_info WHERE image_id=? AND split=?", (image_id, split)).fetchone()
+                        if require_metadata and not found:
+                            raise ValueError(f"missing Open Images metadata for {split} image {image_id!r}; refusing to write a training manifest")
                         metadata = json.loads(found[0]) if found else {}
                         counts["images"] += 1
                         counts["matched_metadata" if found else "missing_metadata"] += 1
@@ -101,9 +106,10 @@ def main() -> None:
     parser.add_argument("--train-image-info", type=Path, required=True)
     parser.add_argument("--validation-image-info", type=Path, required=True)
     parser.add_argument("--output", type=Path, default=None)
+    parser.add_argument("--require-metadata", action="store_true", help="fail instead of recording images with missing source metadata")
     args = parser.parse_args()
     output = args.output or args.dataset / "image_provenance.csv"
-    counts = build_manifest(args.dataset, {"train": args.train_image_info, "validation": args.validation_image_info}, output)
+    counts = build_manifest(args.dataset, {"train": args.train_image_info, "validation": args.validation_image_info}, output, require_metadata=args.require_metadata)
     print(json.dumps({"output": str(output), **counts}, indent=2))
     if counts["missing_metadata"]:
         print("WARNING: some images lack matching image-information rows; do not treat them as rights-cleared.")
