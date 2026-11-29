@@ -20,3 +20,8 @@ This GitHub repository is being populated incrementally. At this point it contai
 ## Training status
 
 No real Open Images dataset has been downloaded and no real PrismFormer training run or trained weights are claimed yet. Synthetic tests validate pipeline behavior only.
+## License
+
+The application source in this repository is licensed under the MIT License; see [LICENSE](LICENSE).
+
+This license does not grant rights to third-party datasets, source images, annotations, trademarks, or other externally supplied materials. Dataset images and annotations retain their own applicable terms. Trained model weights and model releases must carry a separate, documented data-provenance and licensing review before redistribution or commercial use.
