@@ -72,3 +72,24 @@ def test_duplicate_local_image_ids_are_rejected(tmp_path):
     import pytest
     with pytest.raises(ValueError, match="duplicate local image ID"):
         build_manifest(root, {"train": train_csv, "validation": val_csv}, root / "manifest.csv")
+
+
+def test_failed_manifest_build_preserves_previous_output_atomically(tmp_path):
+    root = tmp_path / "dataset"
+    train_dir = root / "images/train"
+    train_dir.mkdir(parents=True)
+    (train_dir / "a-valid.jpg").write_bytes(b"first")
+    (train_dir / "same-id.jpg").write_bytes(b"second")
+    (train_dir / "same-id.png").write_bytes(b"third")
+    train_csv, val_csv = tmp_path / "train.csv", tmp_path / "val.csv"
+    _write_info(train_csv, "a-valid", license_url="https://example/license")
+    _write_info(val_csv, "other-id", license_url="https://example/license")
+    output = root / "image_provenance.csv"
+    output.write_text("previous manifest must survive\\n", encoding="utf-8")
+
+    import pytest
+    with pytest.raises(ValueError, match="duplicate local image ID"):
+        build_manifest(root, {"train": train_csv, "validation": val_csv}, output)
+
+    assert output.read_text(encoding="utf-8") == "previous manifest must survive\\n"
+    assert list(root.glob(".image_provenance.csv.*.tmp")) == []
