@@ -28,3 +28,17 @@ def test_provenance_join_preserves_source_fields_and_never_auto_approves(tmp_pat
     assert matched["training_use_approved"] == matched["redistribution_approved"] == matched["commercial_use_approved"] == ""
     unmatched = next(row for row in rows if row["image_id"] == "unmatched")
     assert unmatched["license_url"] == ""
+
+def test_provenance_builder_does_not_delete_adjacent_sqlite_file(tmp_path):
+    root = tmp_path / "dataset"
+    (root / "images/train").mkdir(parents=True)
+    train_csv = tmp_path / "train.csv"
+    _write_info(train_csv, "known-id", license_url="https://example/license")
+    output = root / "image_provenance.csv"
+    sidecar = output.with_suffix(output.suffix + ".sqlite3")
+    sidecar.write_bytes(b"keep this unrelated user file")
+
+    build_manifest(root, {"train": train_csv, "validation": tmp_path / "missing.csv"}, output)
+
+    assert sidecar.read_bytes() == b"keep this unrelated user file"
+
