@@ -35,10 +35,16 @@ def build_manifest(dataset_root: Path, split_csvs: dict[str, Path], output: Path
         db.execute("CREATE TABLE image_info (image_id TEXT PRIMARY KEY, split TEXT NOT NULL, payload TEXT NOT NULL)")
         for split, csv_path in split_csvs.items():
             for row in _iter_image_info(csv_path):
-                db.execute("INSERT OR REPLACE INTO image_info(image_id, split, payload) VALUES (?, ?, ?)", (row["ImageID"], split, json.dumps(row, ensure_ascii=False)))
+                try:
+                    db.execute("INSERT INTO image_info(image_id, split, payload) VALUES (?, ?, ?)", (row["ImageID"], split, json.dumps(row, ensure_ascii=False)))
+                except sqlite3.IntegrityError as exc:
+                    previous = db.execute("SELECT split FROM image_info WHERE image_id=?", (row["ImageID"],)).fetchone()
+                    previous_split = previous[0] if previous else "unknown"
+                    raise ValueError(f"duplicate Open Images ImageID {row['ImageID']!r} in {split!r}; first seen in {previous_split!r}") from exc
         db.commit()
         obtained = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
         counts = {"images": 0, "matched_metadata": 0, "missing_metadata": 0}
+        seen_local_ids: dict[str, str] = {}
         with output.open("w", encoding="utf-8", newline="") as stream:
             writer = csv.DictWriter(stream, fieldnames=OUTPUT_FIELDS); writer.writeheader()
             for split in ("train", "validation"):
@@ -46,6 +52,10 @@ def build_manifest(dataset_root: Path, split_csvs: dict[str, Path], output: Path
                 if not image_dir.is_dir(): continue
                 for image_path in sorted(p for p in image_dir.iterdir() if p.is_file()):
                     image_id = image_path.stem
+                    previous_path = seen_local_ids.get(image_id)
+                    if previous_path is not None:
+                        raise ValueError(f"duplicate local image ID {image_id!r}: {previous_path} and {image_path}")
+                    seen_local_ids[image_id] = image_path.relative_to(dataset_root).as_posix()
                     found = db.execute("SELECT payload FROM image_info WHERE image_id=? AND split=?", (image_id, split)).fetchone()
                     metadata = json.loads(found[0]) if found else {}
                     counts["images"] += 1
