@@ -93,3 +93,16 @@ def test_failed_manifest_build_preserves_previous_output_atomically(tmp_path):
 
     assert output.read_text(encoding="utf-8") == "previous manifest must survive\\n"
     assert list(root.glob(".image_provenance.csv.*.tmp")) == []
+
+
+def test_duplicate_metadata_csv_headers_are_rejected(tmp_path):
+    csv_path = tmp_path / "bad.csv"
+    csv_path.write_text(
+        "ImageID,ImageID,OriginalURL,OriginalLandingURL,License,Author,Title,OriginalSize,OriginalMD5,Rotation\\n",
+        encoding="utf-8",
+    )
+    root = tmp_path / "dataset"
+    (root / "images/train").mkdir(parents=True)
+    import pytest
+    with pytest.raises(ValueError, match="duplicate CSV column names"):
+        build_manifest(root, {"train": csv_path, "validation": csv_path}, root / "manifest.csv")
