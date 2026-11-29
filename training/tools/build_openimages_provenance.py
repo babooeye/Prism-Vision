@@ -17,7 +17,10 @@ OUTPUT_FIELDS = ("source_dataset", "image_id", "local_path", "original_url", "or
 def _iter_image_info(path: Path) -> Iterable[dict[str, str]]:
     with path.open("r", encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream)
-        missing = set(FIELDS) - set(reader.fieldnames or ())
+        headers = reader.fieldnames or []
+        if len(headers) != len(set(headers)):
+            raise ValueError(f"{path}: duplicate CSV column names")
+        missing = set(FIELDS) - set(headers)
         if missing:
             raise ValueError(f"{path}: missing required columns: {', '.join(sorted(missing))}")
         for row in reader:
