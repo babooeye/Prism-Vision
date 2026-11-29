@@ -1,0 +1,30 @@
+import csv
+from pathlib import Path
+from tools.build_openimages_provenance import OUTPUT_FIELDS, build_manifest
+
+def _write_info(path: Path, image_id: str, *, license_url: str) -> None:
+    fields = ["ImageID", "OriginalURL", "OriginalLandingURL", "License", "Author", "Title", "OriginalSize", "OriginalMD5", "Rotation"]
+    with path.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=fields); writer.writeheader()
+        writer.writerow({"ImageID": image_id, "OriginalURL": "https://images.example/a.jpg", "OriginalLandingURL": "https://example/item", "License": license_url, "Author": "A. Author", "Title": "A photo", "OriginalSize": "10", "OriginalMD5": "abc", "Rotation": "0"})
+
+def test_provenance_join_preserves_source_fields_and_never_auto_approves(tmp_path):
+    root = tmp_path / "dataset"
+    (root / "images/train").mkdir(parents=True); (root / "images/validation").mkdir(parents=True)
+    (root / "images/train/known-id.jpg").write_bytes(b"image")
+    (root / "images/validation/unmatched.jpg").write_bytes(b"image")
+    train_csv, val_csv = tmp_path / "train.csv", tmp_path / "val.csv"
+    _write_info(train_csv, "known-id", license_url="https://creativecommons.org/licenses/by/2.0/")
+    _write_info(val_csv, "other-id", license_url="https://example/license")
+    output = root / "image_provenance.csv"
+    counts = build_manifest(root, {"train": train_csv, "validation": val_csv}, output)
+    assert counts == {"images": 2, "matched_metadata": 1, "missing_metadata": 1}
+    with output.open(encoding="utf-8", newline="") as stream: rows = list(csv.DictReader(stream))
+    assert list(rows[0]) == list(OUTPUT_FIELDS)
+    matched = next(row for row in rows if row["image_id"] == "known-id")
+    assert matched["original_landing_url"] == "https://example/item"
+    assert matched["license_url"] == "https://creativecommons.org/licenses/by/2.0/"
+    assert matched["author"] == "A. Author"
+    assert matched["training_use_approved"] == matched["redistribution_approved"] == matched["commercial_use_approved"] == ""
+    unmatched = next(row for row in rows if row["image_id"] == "unmatched")
+    assert unmatched["license_url"] == ""
