@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Join official Open Images image-information CSVs to exported local images.
+
+This records source metadata; it does not determine whether an image is legally
+cleared for training. Human review fields are deliberately left blank.
+"""
+from __future__ import annotations
+import argparse, csv, json, sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterable
+
+FIELDS = ("ImageID", "OriginalURL", "OriginalLandingURL", "License", "Author", "Title", "OriginalSize", "OriginalMD5", "Rotation")
+OUTPUT_FIELDS = ("source_dataset", "image_id", "local_path", "original_url", "original_landing_url", "license_url", "author", "title", "obtained_utc", "annotation_source", "annotation_license", "training_use_approved", "redistribution_approved", "commercial_use_approved", "reviewed_by", "review_date", "notes")
+
+def _iter_image_info(path: Path) -> Iterable[dict[str, str]]:
+    with path.open("r", encoding="utf-8-sig", newline="") as stream:
+        reader = csv.DictReader(stream)
+        missing = set(FIELDS) - set(reader.fieldnames or ())
+        if missing:
+            raise ValueError(f"{path}: missing required columns: {', '.join(sorted(missing))}")
+        for row in reader:
+            image_id = (row.get("ImageID") or "").strip()
+            if image_id:
+                yield {field: (row.get(field) or "").strip() for field in FIELDS}
+
+def build_manifest(dataset_root: Path, split_csvs: dict[str, Path], output: Path) -> dict[str, int]:
+    output.parent.mkdir(parents=True, exist_ok=True)
+    db_path = output.with_suffix(output.suffix + ".sqlite3")
+    if db_path.exists(): db_path.unlink()
+    db = sqlite3.connect(db_path)
+    try:
+        db.execute("CREATE TABLE image_info (image_id TEXT PRIMARY KEY, split TEXT NOT NULL, payload TEXT NOT NULL)")
+        for split, csv_path in split_csvs.items():
+            for row in _iter_image_info(csv_path):
+                db.execute("INSERT OR REPLACE INTO image_info(image_id, split, payload) VALUES (?, ?, ?)", (row["ImageID"], split, json.dumps(row, ensure_ascii=False)))
+        db.commit()
+        obtained = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+        counts = {"images": 0, "matched_metadata": 0, "missing_metadata": 0}
+        with output.open("w", encoding="utf-8", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=OUTPUT_FIELDS); writer.writeheader()
+            for split in ("train", "validation"):
+                image_dir = dataset_root / "images" / split
+                if not image_dir.is_dir(): continue
+                for image_path in sorted(p for p in image_dir.iterdir() if p.is_file()):
+                    image_id = image_path.stem
+                    found = db.execute("SELECT payload FROM image_info WHERE image_id=? AND split=?", (image_id, split)).fetchone()
+                    metadata = json.loads(found[0]) if found else {}
+                    counts["images"] += 1
+                    counts["matched_metadata" if found else "missing_metadata"] += 1
+                    writer.writerow({
+                        "source_dataset": "Open Images V7", "image_id": image_id,
+                        "local_path": image_path.relative_to(dataset_root).as_posix(),
+                        "original_url": metadata.get("OriginalURL", ""),
+                        "original_landing_url": metadata.get("OriginalLandingURL", ""),
+                        "license_url": metadata.get("License", ""),
+                        "author": metadata.get("Author", ""), "title": metadata.get("Title", ""),
+                        "obtained_utc": obtained, "annotation_source": "Open Images V7",
+                        "annotation_license": "https://creativecommons.org/licenses/by/4.0/",
+                        "training_use_approved": "", "redistribution_approved": "",
+                        "commercial_use_approved": "", "reviewed_by": "", "review_date": "",
+                        "notes": "Source metadata joined; individual rights review required before training.",
+                    })
+        return counts
+    finally:
+        db.close()
+        try: db_path.unlink()
+        except FileNotFoundError: pass
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dataset", type=Path, required=True)
+    parser.add_argument("--train-image-info", type=Path, required=True)
+    parser.add_argument("--validation-image-info", type=Path, required=True)
+    parser.add_argument("--output", type=Path, default=None)
+    args = parser.parse_args()
+    output = args.output or args.dataset / "image_provenance.csv"
+    counts = build_manifest(args.dataset, {"train": args.train_image_info, "validation": args.validation_image_info}, output)
+    print(json.dumps({"output": str(output), **counts}, indent=2))
+    if counts["missing_metadata"]:
+        print("WARNING: some images lack matching image-information rows; do not treat them as rights-cleared.")
+
+if __name__ == "__main__": main()
