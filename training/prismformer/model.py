@@ -82,8 +82,12 @@ class GlobalTokenMixer(nn.Module):
         super().__init__()
         if channels % heads:
             raise ValueError("deep feature channels must be divisible by attention_heads")
+        self.heads = heads
+        self.head_dim = channels // heads
         self.norm1 = nn.LayerNorm(channels)
-        self.attn = nn.MultiheadAttention(channels, heads, dropout=dropout, batch_first=True)
+        self.qkv = nn.Linear(channels, channels * 3)
+        self.attn_dropout = nn.Dropout(dropout)
+        self.proj = nn.Linear(channels, channels)
         self.norm2 = nn.LayerNorm(channels)
         self.mlp = nn.Sequential(
             nn.Linear(channels, channels * 4),
@@ -96,8 +100,12 @@ class GlobalTokenMixer(nn.Module):
         batch, channels, height, width = x.shape
         tokens = x.flatten(2).transpose(1, 2)
         normalized = self.norm1(tokens)
-        mixed, _ = self.attn(normalized, normalized, normalized, need_weights=False)
-        tokens = tokens + mixed
+        qkv = self.qkv(normalized).reshape(batch, height * width, 3, self.heads, self.head_dim)
+        q, k, v = qkv.permute(2, 0, 3, 1, 4).unbind(0)
+        attention = torch.matmul(q, k.transpose(-2, -1)) * (self.head_dim ** -0.5)
+        attention = self.attn_dropout(attention.softmax(dim=-1))
+        mixed = torch.matmul(attention, v).transpose(1, 2).reshape(batch, height * width, channels)
+        tokens = tokens + self.proj(mixed)
         tokens = tokens + self.mlp(self.norm2(tokens))
         return tokens.transpose(1, 2).reshape(batch, channels, height, width)
 
