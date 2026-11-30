@@ -50,13 +50,14 @@ def load_provenance(path: Path) -> dict[str, dict[str, str]]:
 
 class CocoPrismDataset(Dataset):
     def __init__(self, annotation_file: Path, image_root: Path, provenance: dict[str, dict[str, str]],
-                 image_size: int, *, require_training_approval: bool):
+                 image_size: int, *, require_training_approval: bool, augment: bool = False):
         data = json.loads(annotation_file.read_text(encoding="utf-8"))
         categories = sorted(data.get("categories", []), key=lambda item: item["id"])
         self.category_to_index = {int(item["id"]): index for index, item in enumerate(categories)}
         if not self.category_to_index:
             raise ValueError(f"{annotation_file}: no categories defined")
         self.image_size = image_size
+        self.augment = augment
         images = {int(item["id"]): item for item in data.get("images", [])}
         annotations: dict[int, list[list[float]]] = {image_id: [] for image_id in images}
         for ann in data.get("annotations", []):
@@ -81,10 +82,13 @@ class CocoPrismDataset(Dataset):
         self.samples = []
         for image_id, info in images.items():
             filename = Path(info["file_name"]).name
+            relative_path = Path(info["file_name"]).as_posix()
             image_path = image_root / info["file_name"]
             row = provenance.get(Path(filename).stem)
             if row is None:
                 raise ValueError(f"image {filename!r} has no provenance row")
+            if Path(row.get("local_path", "")).as_posix() != relative_path:
+                raise ValueError(f"provenance path mismatch for image {filename!r}")
             if not row.get("original_url", "").strip() or not row.get("license_url", "").strip():
                 raise ValueError(f"image {filename!r} has incomplete source metadata")
             if require_training_approval and row.get("training_use_approved", "").strip().lower() not in {"yes", "true", "1"}:
@@ -105,7 +109,7 @@ class CocoPrismDataset(Dataset):
             array = np.asarray(image, dtype=np.float32) / 255.0
         tensor = torch.from_numpy(array).permute(2, 0, 1).contiguous()
         target = torch.tensor(boxes, dtype=torch.float32).reshape(-1, 5)
-        if random.random() < 0.5:
+        if self.augment and random.random() < 0.5:
             tensor = tensor.flip(-1)
             if target.numel():
                 target[:, 0] = 1.0 - target[:, 0]
@@ -152,9 +156,9 @@ def main() -> None:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     provenance = load_provenance(args.provenance)
     train_set = CocoPrismDataset(args.train_annotations, args.dataset_root, provenance,
-                                 args.image_size, require_training_approval=True)
+                                 args.image_size, require_training_approval=True, augment=True)
     val_set = CocoPrismDataset(args.validation_annotations, args.dataset_root, provenance,
-                               args.image_size, require_training_approval=False)
+                               args.image_size, require_training_approval=False, augment=False)
     if train_set.category_to_index != val_set.category_to_index:
         raise ValueError("training and validation category ID mappings differ")
     classes = len(train_set.category_to_index)
@@ -166,12 +170,14 @@ def main() -> None:
     model = PrismFormer(model_config).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate, weight_decay=0.0005)
     start_epoch = 0
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(1, args.epochs))
     if args.resume:
         checkpoint = torch.load(args.output, map_location=device, weights_only=False)
         model.load_state_dict(checkpoint["model_state_dict"], strict=True)
         optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
+        if "scheduler_state_dict" in checkpoint:
+            scheduler.load_state_dict(checkpoint["scheduler_state_dict"])
         start_epoch = int(checkpoint["epoch"]) + 1
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(1, args.epochs))
 
     for epoch in range(start_epoch, args.epochs):
         model.train()
@@ -203,6 +209,7 @@ def main() -> None:
             "epoch": epoch,
             "model_state_dict": model.state_dict(),
             "optimizer_state_dict": optimizer.state_dict(),
+            "scheduler_state_dict": scheduler.state_dict(),
             "config": {"num_classes": classes, "width": args.width, "depth": args.depth,
                        "image_size": args.image_size, "seed": args.seed},
             "category_to_index": train_set.category_to_index,
