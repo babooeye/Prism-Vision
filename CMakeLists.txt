@@ -9,7 +9,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-find_package(OpenCV CONFIG REQUIRED COMPONENTS core imgproc videoio)
+find_package(OpenCV CONFIG REQUIRED COMPONENTS core imgproc videoio dnn)
 find_package(onnxruntime CONFIG REQUIRED)
 
 add_executable(PrismVision WIN32
