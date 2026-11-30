@@ -23,7 +23,9 @@ def test_prismformer_output_contract_and_gradients():
     assert set(losses) == {"total", "box", "classification", "objectness"}
     assert all(torch.isfinite(value) for value in losses.values())
     losses["total"].backward()
-    assert model.head_s8.prediction.weight.grad is not None
+    for head in (model.head_s8, model.head_s16, model.head_s32):
+        assert head.prediction.weight.grad is not None
+        assert head.prediction.weight.grad[:4].abs().sum() > 0
 
 
 def test_prismformer_decode_is_bounded_and_class_aware():
