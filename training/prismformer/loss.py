@@ -68,6 +68,8 @@ def prismformer_loss(
         if not torch.isfinite(target).all():
             raise ValueError("targets must be finite")
         boxes, classes = target[:, :4], target[:, 4].long()
+        if not torch.equal(target[:, 4], classes.to(target.dtype)):
+            raise ValueError("target class IDs must be integers")
         if (boxes[:, 2:] <= 0).any() or (boxes < 0).any() or (boxes > 1).any():
             raise ValueError("normalized target boxes must be within [0,1] and have positive size")
         if (classes < 0).any() or (classes >= num_classes).any():
