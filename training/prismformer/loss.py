@@ -49,6 +49,7 @@ def prismformer_loss(
     box_terms: list[Tensor] = []
 
     scale_centers: list[Tensor] = []
+    scale_offsets: list[int] = []
     offset = 0
     for stride, count in zip(strides, per_scale):
         side = image_size // stride
@@ -58,8 +59,8 @@ def prismformer_loss(
             indexing="ij",
         )
         scale_centers.append(torch.stack((xx.reshape(-1) / side, yy.reshape(-1) / side), -1))
+        scale_offsets.append(offset)
         offset += count
-    centers = torch.cat(scale_centers, dim=0)
 
     for batch_index, target in enumerate(targets):
         target = target.to(device=device, dtype=raw.dtype)
@@ -76,18 +77,17 @@ def prismformer_loss(
             raise ValueError("normalized target boxes must be within [0,1] and have positive size")
         if (classes < 0).any() or (classes >= num_classes).any():
             raise ValueError("target class index is outside configured class range")
-        distances = torch.cdist(boxes[:, :2], centers)
-        k = min(candidates_per_object, raw.shape[1])
-        chosen = distances.topk(k, largest=False).indices
         for object_index in range(boxes.shape[0]):
-            indices = chosen[object_index]
-            object_targets[batch_index, indices] = 1
-            class_targets[batch_index, indices, classes[object_index]] = 1
-            predicted = raw[batch_index, indices, :4].sigmoid()
-            pred_xywh = torch.cat((predicted[:, :2], predicted[:, 2:4]), dim=-1)
-            repeated_target = boxes[object_index].expand_as(pred_xywh)
-            iou = _box_iou_xywh(pred_xywh, repeated_target)
-            box_terms.append(1 - iou.mean())
+            for centers, scale_offset in zip(scale_centers, scale_offsets):
+                distances = torch.cdist(boxes[object_index:object_index + 1, :2], centers)[0]
+                k = min(candidates_per_object, centers.shape[0])
+                indices = distances.topk(k, largest=False).indices + scale_offset
+                object_targets[batch_index, indices] = 1
+                class_targets[batch_index, indices, classes[object_index]] = 1
+                predicted = raw[batch_index, indices, :4].sigmoid()
+                repeated_target = boxes[object_index].expand_as(predicted)
+                iou = _box_iou_xywh(predicted, repeated_target)
+                box_terms.append(1 - iou.mean())
 
     obj_loss = F.binary_cross_entropy_with_logits(raw[..., 4], object_targets)
     positive = object_targets.bool()
