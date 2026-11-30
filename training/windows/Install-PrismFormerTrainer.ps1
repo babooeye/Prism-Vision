@@ -14,7 +14,7 @@ if (Get-Command py -ErrorAction SilentlyContinue) {
     if ($LASTEXITCODE -eq 0) { $Python = 'py -3.11' }
 }
 if (-not $Python -and (Get-Command python -ErrorAction SilentlyContinue)) {
-    & python --version
+    & python -c "import sys; raise SystemExit(0 if sys.version_info[:2] == (3, 11) else 1)" *> $null
     if ($LASTEXITCODE -eq 0) { $Python = 'python' }
 }
 if (-not $Python) {
