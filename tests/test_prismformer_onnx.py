@@ -28,3 +28,28 @@ def test_prismformer_onnx_export_matches_cpu_output(tmp_path):
     assert actual.shape == expected.shape
     import numpy as np
     np.testing.assert_allclose(actual, expected, rtol=1e-4, atol=1e-5)
+
+
+def test_export_class_names_are_written_as_lines(tmp_path):
+    from prismformer.export_onnx import main
+    import sys
+
+    model = PrismFormer(PrismFormerConfig(num_classes=2, width=0.25, depth=0.5))
+    checkpoint = tmp_path / "checkpoint.pt"
+    torch.save({
+        "model_state_dict": model.state_dict(),
+        "class_names": ["red fox", "blue jay"],
+        "config": {"num_classes": 2, "width": 0.25, "depth": 0.5},
+    }, checkpoint)
+    output = tmp_path / "export" / "prismformer.onnx"
+    argv = ["export_onnx", "--checkpoint", str(checkpoint), "--output", str(output),
+            "--classes", "2", "--size", "64", "--width", "0.25", "--depth", "0.5"]
+    old_argv = sys.argv
+    try:
+        sys.argv = argv
+        main()
+    finally:
+        sys.argv = old_argv
+    assert (output.parent / "classes.txt").read_text(encoding="utf-8").splitlines() == [
+        "red fox", "blue jay"
+    ]
