@@ -1,10 +1,10 @@
 # Prism Vision
 
-Prism Vision is a native Windows desktop computer-vision application built around **PrismFormer**, an original detector initialized from random weights.
+Prism Vision is a native Windows desktop computer-vision application built around **PrismFormer**, an original detector architecture initialized randomly and trained only on reviewed data.
 
 ## Repository status
 
-The repository now contains the first custom PrismFormer architecture and loss, ONNX export entry point, a native C++20/Win32 inference shell, Open Images provenance tooling, and automated tests. This is an active alpha implementation, not yet a finished release.
+The repository now contains a custom PrismFormer architecture, multi-scale loss and assignment, provenance-gated COCO trainer, mAP@0.50 evaluator, ONNX export path, native C++20/Win32 inference shell, temporal IoU tracker, CIEDE2000 color matcher, Open Images provenance tooling, and automated tests. This is an active alpha implementation, not yet a finished release.
 
 ## Product boundaries
 
@@ -42,9 +42,9 @@ This verifies metadata coverage only. It does not inspect image bytes, verify li
 
 ## Validation status
 
-- PrismFormer shape, decode, loss, and gradient tests run in CPU CI.
+- PrismFormer shape, decode, multi-scale gradient, loss, data-loader, metric, and ONNX Runtime parity tests run in CPU CI.
 - Open Images provenance regression tests run in CI.
-- Native Windows compilation, ONNX Runtime numerical parity, real-data training, trained weights, accuracy evaluation, calibrated color testing, and target-device performance measurements remain release gates.
+- Native Windows compilation and C++ tracker/color tests are in Windows CI. Real-data training, trained weights, full accuracy evaluation, calibrated color testing, and target-device performance measurements remain release gates.
 - No real-data accuracy or FPS claim is made.
 
 ## License
