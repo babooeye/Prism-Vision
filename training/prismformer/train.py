@@ -55,7 +55,9 @@ class CocoPrismDataset(Dataset):
         data = json.loads(annotation_file.read_text(encoding="utf-8"))
         categories = sorted(data.get("categories", []), key=lambda item: item["id"])
         self.category_to_index = {int(item["id"]): index for index, item in enumerate(categories)}
-        self.class_names = [str(item["name"]) for item in categories]
+        self.class_names = [str(item["name"]).strip() for item in categories]
+        if len(set(self.class_names)) != len(self.class_names) or any(not name for name in self.class_names):
+            raise ValueError("COCO category names must be non-empty and unique")
         if not self.category_to_index:
             raise ValueError(f"{annotation_file}: no categories defined")
         self.image_size = image_size
@@ -72,20 +74,26 @@ class CocoPrismDataset(Dataset):
             if category_id not in self.category_to_index:
                 raise ValueError(f"annotation references unknown category ID {category_id}")
             x, y, width, height = map(float, ann["bbox"])
-            if width <= 0 or height <= 0:
-                continue
             info = images[image_id]
             iw, ih = float(info["width"]), float(info["height"])
-            cx = min(1.0, max(0.0, (x + width / 2) / iw))
-            cy = min(1.0, max(0.0, (y + height / 2) / ih))
-            nw, nh = min(1.0, width / iw), min(1.0, height / ih)
+            if not np.isfinite([x, y, width, height, iw, ih]).all() or iw <= 0 or ih <= 0:
+                raise ValueError(f"invalid image dimensions or annotation box for image ID {image_id}")
+            x1, y1 = max(0.0, x), max(0.0, y)
+            x2, y2 = min(iw, x + width), min(ih, y + height)
+            if x2 <= x1 or y2 <= y1:
+                continue
+            cx, cy = (x1 + x2) / (2 * iw), (y1 + y2) / (2 * ih)
+            nw, nh = (x2 - x1) / iw, (y2 - y1) / ih
             annotations[image_id].append([cx, cy, nw, nh, float(self.category_to_index[category_id])])
 
         self.samples = []
         for image_id, info in images.items():
             filename = Path(info["file_name"]).name
             relative_path = Path(info["file_name"]).as_posix()
-            image_path = image_root / info["file_name"]
+            root_resolved = image_root.resolve()
+            image_path = (image_root / info["file_name"]).resolve()
+            if not image_path.is_relative_to(root_resolved):
+                raise ValueError(f"COCO image path escapes dataset root: {info['file_name']!r}")
             row = provenance.get(Path(filename).stem)
             if row is None:
                 raise ValueError(f"image {filename!r} has no provenance row")
