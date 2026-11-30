@@ -3,6 +3,7 @@
 #include <opencv2/opencv.hpp>
 #include <opencv2/dnn.hpp>
 #include "../core/iou_tracker.hpp"
+#include "../core/color_matcher.hpp"
 
 #include <algorithm>
 #include <array>
@@ -36,6 +37,7 @@ struct AppState {
     cv::Mat frame;
     cv::Mat display;
     prism::IoUTracker tracker;
+    prism::ColorMatcher colorMatcher;
     std::wstring status{L"Prism Vision | Select a PrismFormer ONNX model"};
     bool ready{false};
 };
@@ -217,7 +219,8 @@ void updateFrame(HWND window, AppState& app) {
                 cv::rectangle(app.display, detection.box, cv::Scalar(70, 220, 150), 2, cv::LINE_AA);
                 std::string label = detection.classId < static_cast<int>(app.classNames.size())
                     ? app.classNames[static_cast<size_t>(detection.classId)] : "class " + std::to_string(detection.classId);
-                label = "#" + std::to_string(detection.id) + " " + label + " " + cv::format("%.2f", detection.confidence);
+                const auto color = app.colorMatcher.match(app.frame, detection.box);
+                label = "#" + std::to_string(detection.id) + " " + label + " | " + color.name + " " + cv::format("%.2f", detection.confidence);
                 cv::putText(app.display, label, detection.box.tl() + cv::Point(0, -6),
                             cv::FONT_HERSHEY_SIMPLEX, 0.55, cv::Scalar(70, 220, 150), 2, cv::LINE_AA);
             }
