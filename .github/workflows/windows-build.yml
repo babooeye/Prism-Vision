@@ -22,6 +22,8 @@ jobs:
           cmake -S . -B build -A x64 "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
       - name: Build Release
         run: cmake --build build --config Release --parallel
+      - name: Run native core tests
+        run: ctest --test-dir build -C Release --output-on-failure
       - name: Verify executable exists
         shell: pwsh
         run: |
