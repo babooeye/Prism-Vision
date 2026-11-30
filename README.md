@@ -14,6 +14,11 @@ The repository now contains a custom PrismFormer architecture, multi-scale loss 
 - PrismFormer is trained from random initialization; no pretrained detector, teacher model, or distillation is used.
 - ONNX is an interchange/deployment format only.
 
+
+## Simple Windows trainer setup
+
+For a guided local setup, install 64-bit Python 3.11 and double-click [`TRAINER_SETUP.bat`](TRAINER_SETUP.bat). Then double-click [`TRAINER_START.bat`](TRAINER_START.bat) to enter your COCO dataset and reviewed provenance paths. The setup offers CUDA 12.1 or CPU PyTorch and checks whether CUDA is actually available. It does not download data or start training. See the [Windows trainer guide](training/windows/README.md) for dataset requirements and troubleshooting.
+
 ## PrismFormer
 
 See [MODEL_CARD.md](MODEL_CARD.md) for architecture, intended use, validation status, and current limitations.
