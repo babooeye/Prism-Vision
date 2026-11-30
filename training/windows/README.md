@@ -20,6 +20,7 @@ Setup creates `.venv` inside the repository. It does not download datasets, appr
 - Prompts for epochs, batch size, image size, learning rate, model width/depth, seed, checkpoint path, and resume.
 - Streams epoch loss and validation mAP output to the console while writing the same output to a durable log.
 - Saves a timestamped `artifacts/runs/<run-id>/run_config.json` and `training.log` for reproducibility and debugging.
+- When `nvidia-smi` is available, samples GPU temperature, utilization, and VRAM usage every 10 seconds into `gpu_telemetry.csv`.
 - Uses unbuffered Python output so epoch metrics are not held in a console buffer.
 
 ## Dataset requirements
@@ -36,6 +37,6 @@ The default checkpoint is `artifacts/prismformer.pt`. The trainer writes an atom
 
 - This is a developer trainer, not a trained model or a Prism Vision application installer.
 - Metrics are reported at epoch boundaries, not as per-batch dashboard graphs.
-- GPU temperature/utilization telemetry is not yet collected.
+- GPU telemetry depends on the NVIDIA driver exposing `nvidia-smi`; if it is unavailable, training still runs and the launcher reports that telemetry could not be collected.
 - No dataset is bundled. Only use images whose training rights have been reviewed.
 - A successful setup or CI run does not establish model accuracy; representative training and held-out evaluation are still required.
