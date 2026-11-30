@@ -1,11 +1,20 @@
 # Native Windows application
 
-This is the first native C++20 desktop shell for Prism Vision. It captures a
-camera stream with OpenCV, runs the custom PrismFormer ONNX output contract
-through ONNX Runtime, applies per-class confidence filtering and NMS, assigns
-stable temporal IDs with the in-repository IoU tracker, and renders detections
-in a Win32 window. Object regions are sampled with per-channel medians and
-matched against a starter palette in CIELAB using CIEDE2000 color difference.
+Prism Vision is a native C++20 Win32 desktop application. It does not require a
+Python installation at runtime.
+
+## Current alpha features
+
+- File menu opens a file picker for a PrismFormer ONNX model.
+- File menu starts and stops camera device index 0.
+- Camera preview remains on the UI thread while a dedicated worker performs
+  inference on the newest available frame (older pending frames are replaced).
+- Class-aware non-maximum suppression, stable temporal IoU tracking, and
+  approximate color labels using CIELAB/CIEDE2000.
+- Optional `classes.txt` beside the ONNX model supplies display names, one
+  class per line. If absent, generic class IDs are shown.
+- A model may also be bundled at `models/prismformer.onnx` beside the
+  executable; otherwise select it from the File menu.
 
 ## Build
 
@@ -14,17 +23,32 @@ Install Visual Studio 2022 C++ tools and vcpkg, then configure:
 ```powershell
 cmake -S . -B build -A x64 -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
 cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+cmake --install build --config Release --prefix package
 ```
 
-Place a validated `prismformer.onnx` and optional `classes.txt` beside the
-executable. Alternatively pass the ONNX path as the application's command-line
-argument. The camera is opened at device index 0.
+The GitHub Actions Windows workflow builds, runs native tests, stages the
+portable package, and uploads it as the `PrismVision-Windows-x64` workflow
+artifact for 14 days. It is not a signed installer or a GitHub Release.
 
-## Important limitations
+## Model contract
 
-This is an initial integration shell, not a finished installer or performance
-claim. It currently uses a square resize (no letterbox), class-agnostic NMS,
-a single camera index, and synchronous inference on the UI timer. These are
-known engineering simplifications to replace before release. The starter color palette is not a calibrated colorimeter: camera white balance, sensor response, lighting, and display profiles can shift results. A calibration workflow and user-editable palette are still required for reliable real-world color claims. The app requires
-a trained and parity-validated PrismFormer export; no random or pretrained
-weights are bundled.
+The app expects one RGB NCHW input and one output tensor shaped
+`[1, candidates, 5 + classes]`, with the raw PrismFormer logits described in
+[the model documentation](../../training/prismformer/README.md). The ONNX
+export must be parity-validated against PyTorch. The app currently uses a
+square 640x640 resize and CPU ONNX Runtime execution.
+
+## Limitations and release gates
+
+This is an alpha shell, not a production release. Only camera index 0 is
+available; there is no GPU provider selector, letterbox transform, threshold
+configuration, installer, code signing, or clean-machine validation yet.
+The starter color palette is not a calibrated colorimeter: white balance,
+sensor response, lighting, and display profiles can shift results.
+
+No trained PrismFormer weights are included. Until a rights-reviewed dataset
+has been approved, trained, and evaluated, the app can preview camera video
+but cannot provide meaningful object detection. A successful CI build proves
+compilation and native regression tests, not model accuracy or runtime
+performance.
