@@ -14,7 +14,7 @@
 
 1. Pass the Windows x64 CMake/vcpkg build and native CTest suite.
 2. Pass the ONNX export, ONNX checker, and ONNX Runtime numerical-parity test.
-3. Replace synchronous UI-thread inference with a bounded capture/inference/display pipeline.
+3. Add stress tests for the bounded latest-frame inference worker and frame-shutdown lifecycle.
 4. Replace square stretching with a documented letterbox transform and apply its exact inverse to detections.
 5. Add camera selection, configurable thresholds, model/class metadata validation, and a clean portable package.
 6. Add color calibration and an editable palette; current color names are approximate under uncontrolled lighting.
