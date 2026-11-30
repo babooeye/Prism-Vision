@@ -15,3 +15,17 @@ def test_iou_is_zero_for_disjoint_boxes():
     a = torch.tensor([[0.0, 0.0, 0.2, 0.2]])
     b = torch.tensor([[0.8, 0.8, 1.0, 1.0]])
     assert box_iou_xyxy(a, b).item() == 0.0
+
+
+
+def test_evaluator_reports_perfect_map_for_exact_detection():
+    class PerfectDetector(torch.nn.Module):
+        def forward(self, images):
+            return torch.tensor([[[0.0, 0.0, 0.0, 0.0, 10.0, 10.0]]], device=images.device).expand(images.shape[0], -1, -1)
+
+    from prismformer.metrics import evaluate_map50
+    images = torch.zeros(1, 3, 64, 64)
+    targets = [torch.tensor([[0.5, 0.5, 0.5, 0.5, 0.0]])]
+    result = evaluate_map50(PerfectDetector(), [(images, targets)], 1, "cpu", image_size=64)
+    assert result["evaluated_classes"] == 1
+    assert result["map50"] == 1.0
