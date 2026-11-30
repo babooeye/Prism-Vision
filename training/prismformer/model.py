@@ -87,6 +87,7 @@ class GlobalTokenMixer(nn.Module):
         self.heads = heads
         self.head_dim = channels // heads
         self.norm1 = nn.LayerNorm(channels)
+        self.position = nn.Linear(2, channels, bias=False)
         self.qkv = nn.Linear(channels, channels * 3)
         self.attn_dropout = nn.Dropout(dropout)
         self.proj = nn.Linear(channels, channels)
@@ -101,6 +102,13 @@ class GlobalTokenMixer(nn.Module):
     def forward(self, x: Tensor) -> Tensor:
         batch, channels, height, width = x.shape
         tokens = x.flatten(2).transpose(1, 2)
+        yy, xx = torch.meshgrid(
+            torch.linspace(0.0, 1.0, height, device=x.device, dtype=x.dtype),
+            torch.linspace(0.0, 1.0, width, device=x.device, dtype=x.dtype),
+            indexing="ij",
+        )
+        coordinates = torch.stack((xx.reshape(-1), yy.reshape(-1)), dim=-1)
+        tokens = tokens + self.position(coordinates).unsqueeze(0)
         normalized = self.norm1(tokens)
         qkv = self.qkv(normalized).reshape(batch, height * width, 3, self.heads, self.head_dim)
         q, k, v = qkv.permute(2, 0, 3, 1, 4).unbind(0)
