@@ -96,12 +96,22 @@ bool loadModel(AppState& app, const std::filesystem::path& modelPath) {
         }
         auto input = candidate->GetInputNameAllocated(0, app.allocator);
         auto output = candidate->GetOutputNameAllocated(0, app.allocator);
-        const auto inputShape = candidate->GetInputTypeInfo(0).GetTensorTypeAndShapeInfo().GetShape();
-        const auto outputShape = candidate->GetOutputTypeInfo(0).GetTensorTypeAndShapeInfo().GetShape();
-        if (inputShape.size() != 4 || (inputShape[1] > 0 && inputShape[1] != 3) ||
-            outputShape.size() != 3 || (outputShape[0] > 0 && outputShape[0] != 1) ||
-            (outputShape[2] > 0 && outputShape[2] < 6)) {
-            app.status = L"Model contract error: expected NCHW RGB input and [1,N,5+C] output";
+        const auto inputInfo = candidate->GetInputTypeInfo(0).GetTensorTypeAndShapeInfo();
+        const auto outputInfo = candidate->GetOutputTypeInfo(0).GetTensorTypeAndShapeInfo();
+        const auto inputShape = inputInfo.GetShape();
+        const auto outputShape = outputInfo.GetShape();
+        const bool inputShapeValid = inputShape.size() == 4 &&
+            (inputShape[0] < 0 || inputShape[0] == 1) &&
+            (inputShape[1] < 0 || inputShape[1] == 3) &&
+            (inputShape[2] < 0 || inputShape[2] == kInputSize) &&
+            (inputShape[3] < 0 || inputShape[3] == kInputSize);
+        const bool outputShapeValid = outputShape.size() == 3 &&
+            (outputShape[0] < 0 || outputShape[0] == 1) &&
+            (outputShape[2] < 0 || outputShape[2] >= 6);
+        if (!inputShapeValid || !outputShapeValid ||
+            inputInfo.GetElementType() != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT ||
+            outputInfo.GetElementType() != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT) {
+            app.status = L"Model contract error: expected float [1,3,640,640] input and float [1,N,5+C] output";
             return false;
         }
         std::vector<std::string> names;
