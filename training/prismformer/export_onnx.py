@@ -29,12 +29,12 @@ def main() -> None:
         if saved.get("num_classes") != args.classes or saved.get("width") != args.width or saved.get("depth") != args.depth:
             parser.error("export arguments do not match checkpoint architecture configuration")
     class_names = checkpoint.get("class_names")
+    args.output.parent.mkdir(parents=True, exist_ok=True)
     if class_names is not None:
         if len(class_names) != args.classes:
             parser.error("checkpoint class-name count does not match --classes")
         (args.output.parent / "classes.txt").write_text("\n".join(class_names) + "\n", encoding="utf-8")
     model.eval()
-    args.output.parent.mkdir(parents=True, exist_ok=True)
     sample = torch.zeros(1, 3, args.size, args.size, dtype=torch.float32)
     torch.onnx.export(
         model, sample, args.output, input_names=["images"], output_names=["predictions"],
