@@ -1,8 +1,16 @@
 {
   "name": "prism-vision",
   "version-string": "0.1.0",
+  "builtin-baseline": "a16af545012032aa7ae7538980b5a00ea9a8ecd0",
   "dependencies": [
     "opencv4",
     "onnxruntime"
+  ],
+  "overrides": [
+    {
+      "name": "onnxruntime",
+      "version": "1.23.2",
+      "port-version": 1
+    }
   ]
 }
