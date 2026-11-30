@@ -1,6 +1,6 @@
 """Guided Windows launcher with preflight checks, run configs, and durable logs."""
 from __future__ import annotations
-import json, os, subprocess, sys, time
+import csv, json, os, shutil, subprocess, sys, threading, time
 from datetime import datetime
 from pathlib import Path
 
@@ -49,6 +49,32 @@ def device_preflight(torch) -> str:
     except Exception as exc:
         print(f"CUDA smoke test failed: {exc}\nFalling back to CPU.")
         return "cpu"
+
+def gpu_monitor(stop_event: threading.Event, telemetry_path: Path) -> None:
+    """Sample NVIDIA telemetry without making nvidia-smi a hard dependency."""
+    executable = shutil.which("nvidia-smi")
+    if not executable:
+        print("[GPU] nvidia-smi not found; temperature/utilization telemetry unavailable.")
+        return
+    with telemetry_path.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(["timestamp", "temperature_c", "gpu_util_percent", "memory_used_mib", "memory_total_mib"])
+        while not stop_event.is_set():
+            try:
+                result = subprocess.run(
+                    [executable, "--query-gpu=timestamp,temperature.gpu,utilization.gpu,memory.used,memory.total",
+                     "--format=csv,noheader,nounits"],
+                    capture_output=True, text=True, timeout=5, check=True
+                )
+                row = next(csv.reader([result.stdout.strip()]))
+                if len(row) == 5:
+                    writer.writerow([value.strip() for value in row])
+                    stream.flush()
+                    print(f"[GPU] {row[1].strip()} C | {row[2].strip()}% load | {row[3].strip()}/{row[4].strip()} MiB VRAM")
+            except Exception as exc:
+                print(f"[GPU] telemetry sample failed: {exc}")
+            stop_event.wait(10)
+
 
 def main() -> int:
     print("\nPrism Vision | PrismFormer Developer Trainer")
@@ -111,6 +137,13 @@ def main() -> int:
     print(f"\nRun ID: {run_id}\nDevice: {device.upper()}\nLog: {log_path}\nConfig: {config_path}\nCheckpoint: {output}")
     print("Epoch metrics stream to this window and training.log. Ctrl+C stops the run.\n")
     started, exit_code = time.time(), 1
+    stop_monitor = threading.Event()
+    monitor = None
+    if device == "cuda":
+        telemetry_path = run_dir / "gpu_telemetry.csv"
+        monitor = threading.Thread(target=gpu_monitor, args=(stop_monitor, telemetry_path), daemon=True)
+        monitor.start()
+        print(f"GPU telemetry CSV: {telemetry_path}")
     try:
         with log_path.open("w", encoding="utf-8", buffering=1) as log:
             log.write(json.dumps(config, indent=2) + "\n\n")
@@ -131,6 +164,9 @@ def main() -> int:
     except Exception as exc:
         print(f"Launcher error: {exc}")
         exit_code = 1
+    stop_monitor.set()
+    if monitor is not None:
+        monitor.join(timeout=6)
     elapsed = time.time() - started
     with log_path.open("a", encoding="utf-8") as log:
         log.write(f"\nLauncher exit code: {exit_code}\nElapsed seconds: {elapsed:.1f}\n")
