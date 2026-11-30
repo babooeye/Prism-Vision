@@ -38,7 +38,7 @@ python -m training.prismformer.train \\
   --epochs 50 --batch-size 8 --image-size 640
 ```
 
-COCO `file_name` paths are relative to `--dataset-root`. Checkpoints are atomically replaced after each epoch and contain model/optimizer state, class mapping, configuration, and losses. This starter trainer reports validation loss, not mAP; do not interpret loss as a detection accuracy score.
+COCO `file_name` paths are relative to `--dataset-root`. Checkpoints are atomically replaced after each epoch and contain model/optimizer/scheduler state, class mapping, configuration, train/validation losses, validation mAP@0.50, and per-class AP. Treat these metrics as meaningful only when the dataset is representative, rights-reviewed, and the evaluation split is held out; CI tests alone do not establish accuracy.
 
 ## ONNX
 
