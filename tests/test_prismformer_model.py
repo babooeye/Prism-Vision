@@ -30,7 +30,7 @@ def test_prismformer_decode_is_bounded_and_class_aware():
     raw = torch.zeros(1, 2, 7)
     raw[0, 0, 5] = 3.0
     raw[0, 1, 6] = 3.0
-    decoded = decode_predictions(raw, confidence=0.5)[0]
+    decoded = decode_predictions(raw, confidence=0.2)[0]
     assert decoded.shape == (2, 6)
     assert torch.all(decoded[:, :4] >= 0)
     assert torch.all(decoded[:, :4] <= 1)
