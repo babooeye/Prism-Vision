@@ -9,6 +9,7 @@
 #include <atomic>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <condition_variable>
 #include <filesystem>
 #include <fstream>
@@ -16,6 +17,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -242,7 +244,7 @@ void inferenceLoop(AppState& app) {
                 app.overlays = std::move(nextOverlays);
                 processedVersion = version;
             }
-        } catch (const Ort::Exception&) {
+        } catch (...) {
             app.inferenceFailed.store(true);
             app.inferenceRunning.store(false);
             std::lock_guard lock(app.inferenceMutex);
