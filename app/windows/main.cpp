@@ -127,6 +127,7 @@ std::vector<Detection> infer(AppState& app, const cv::Mat& bgr) {
     std::vector<cv::Rect> boxes;
     std::vector<float> scores;
     std::vector<int> labels;
+    std::vector<std::vector<int>> byClass(channels - 5);
 
     for (size_t i = 0; i < candidates; ++i) {
         const float* p = values + i * channels;
@@ -151,11 +152,27 @@ std::vector<Detection> infer(AppState& app, const cv::Mat& bgr) {
         boxes.emplace_back(left, top, right - left, bottom - top);
         scores.push_back(score);
         labels.push_back(bestLabel);
+        byClass[static_cast<size_t>(bestLabel)].push_back(static_cast<int>(boxes.size() - 1));
     }
 
-    std::vector<int> kept;
-    cv::dnn::NMSBoxes(boxes, scores, 0.30f, 0.45f, kept);
-    for (const int index : kept) detections.push_back({boxes[index], scores[index], labels[index]});
+    // Suppress overlaps independently per class so a different class cannot
+    // erase a valid overlapping detection.
+    for (size_t classId = 0; classId < byClass.size(); ++classId) {
+        std::vector<cv::Rect> classBoxes;
+        std::vector<float> classScores;
+        for (const int index : byClass[classId]) {
+            classBoxes.push_back(boxes[static_cast<size_t>(index)]);
+            classScores.push_back(scores[static_cast<size_t>(index)]);
+        }
+        std::vector<int> localKept;
+        cv::dnn::NMSBoxes(classBoxes, classScores, 0.30f, 0.45f, localKept);
+        for (const int localIndex : localKept) {
+            const int originalIndex = byClass[classId][static_cast<size_t>(localIndex)];
+            detections.push_back({boxes[static_cast<size_t>(originalIndex)],
+                                  scores[static_cast<size_t>(originalIndex)],
+                                  labels[static_cast<size_t>(originalIndex)]});
+        }
+    }
     return detections;
 }
 
