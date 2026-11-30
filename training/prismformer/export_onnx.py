@@ -21,7 +21,8 @@ def main() -> None:
     if args.size < 64 or args.size % 32:
         parser.error("--size must be >=64 and divisible by 32")
     model = PrismFormer(PrismFormerConfig(num_classes=args.classes, width=args.width, depth=args.depth))
-    state = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
+    checkpoint = torch.load(args.checkpoint, map_location="cpu", weights_only=False)
+    state = checkpoint.get("model_state_dict", checkpoint)
     model.load_state_dict(state, strict=True)
     model.eval()
     args.output.parent.mkdir(parents=True, exist_ok=True)
