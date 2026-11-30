@@ -55,3 +55,23 @@ def test_coco_dataset_loads_reviewed_image_and_normalized_box(tmp_path):
     assert target[0, 4].item() == 0
     assert torch.all(target[:, :4] >= 0)
     assert torch.all(target[:, :4] <= 1)
+
+
+
+def test_validation_dataset_does_not_randomly_augment(tmp_path):
+    annotation, manifest = _write_fixture(tmp_path, "no")
+    dataset = CocoPrismDataset(annotation, tmp_path, load_provenance(manifest), 64,
+                               require_training_approval=False, augment=False)
+    _, first = dataset[0]
+    _, second = dataset[0]
+    assert torch.equal(first, second)
+
+
+def test_coco_dataset_rejects_path_traversal(tmp_path):
+    annotation, manifest = _write_fixture(tmp_path, "yes")
+    data = json.loads(annotation.read_text(encoding="utf-8"))
+    data["images"][0]["file_name"] = "../../outside.jpg"
+    annotation.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match="escapes dataset root"):
+        CocoPrismDataset(annotation, tmp_path, load_provenance(manifest), 64,
+                         require_training_approval=True)
