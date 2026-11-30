@@ -1,6 +1,7 @@
 #include <windows.h>
 #include <onnxruntime_cxx_api.h>
 #include <opencv2/opencv.hpp>
+#include "../core/iou_tracker.hpp"
 
 #include <algorithm>
 #include <array>
@@ -33,6 +34,7 @@ struct AppState {
     cv::VideoCapture camera;
     cv::Mat frame;
     cv::Mat display;
+    prism::IoUTracker tracker;
     std::wstring status{L"Prism Vision | Select a PrismFormer ONNX model"};
     bool ready{false};
 };
@@ -188,11 +190,15 @@ void updateFrame(HWND window, AppState& app) {
     if (app.session) {
         try {
             const auto detections = infer(app, app.frame);
-            for (const auto& detection : detections) {
+            std::vector<prism::TrackView> candidates;
+            candidates.reserve(detections.size());
+            for (const auto& detection : detections) candidates.push_back({0, detection.box, detection.score, detection.classId});
+            const auto tracks = app.tracker.update(candidates);
+            for (const auto& detection : tracks) {
                 cv::rectangle(app.display, detection.box, cv::Scalar(70, 220, 150), 2, cv::LINE_AA);
                 std::string label = detection.classId < static_cast<int>(app.classNames.size())
                     ? app.classNames[static_cast<size_t>(detection.classId)] : "class " + std::to_string(detection.classId);
-                label += " " + cv::format("%.2f", detection.score);
+                label = "#" + std::to_string(detection.id) + " " + label + " " + cv::format("%.2f", detection.confidence);
                 cv::putText(app.display, label, detection.box.tl() + cv::Point(0, -6),
                             cv::FONT_HERSHEY_SIMPLEX, 0.55, cv::Scalar(70, 220, 150), 2, cv::LINE_AA);
             }
