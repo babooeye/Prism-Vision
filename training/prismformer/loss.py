@@ -37,6 +37,8 @@ def prismformer_loss(
         raise ValueError("one target tensor is required per image")
     if image_size <= 0 or candidates_per_object < 1:
         raise ValueError("image_size and candidates_per_object must be positive")
+    if not strides or any(stride <= 0 for stride in strides) or image_size % max(strides):
+        raise ValueError("image_size must be divisible by the largest positive stride")
 
     per_scale = [(image_size // stride) ** 2 for stride in strides]
     if sum(per_scale) != raw.shape[1]:
