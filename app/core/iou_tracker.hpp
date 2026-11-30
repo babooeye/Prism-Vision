@@ -22,7 +22,8 @@ public:
         float smoothing{0.65f};
     };
 
-    IoUTracker() = default;\n    explicit IoUTracker(Settings settings) : settings_(settings) {}
+    IoUTracker() = default;
+    explicit IoUTracker(Settings settings) : settings_(settings) {}
 
     std::vector<TrackView> update(const std::vector<TrackView>& detections) {
         struct Candidate { float overlap; size_t track; size_t detection; };
