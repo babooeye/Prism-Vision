@@ -20,6 +20,7 @@ import torch
 from torch.utils.data import DataLoader, Dataset
 
 from .loss import prismformer_loss
+from .metrics import evaluate_map50
 from .model import PrismFormer, PrismFormerConfig
 
 
@@ -205,7 +206,8 @@ def main() -> None:
                                                      image_size=args.image_size)["total"])
         train_average = train_total / max(1, len(train_loader))
         val_average = val_total / max(1, len(val_loader))
-        print(f"epoch={epoch + 1}/{args.epochs} train_loss={train_average:.5f} val_loss={val_average:.5f} device={device}")
+        metrics = evaluate_map50(model, val_loader, classes, device, image_size=args.image_size)
+        print(f"epoch={epoch + 1}/{args.epochs} train_loss={train_average:.5f} val_loss={val_average:.5f} val_mAP50={metrics['map50']:.5f} device={device}")
         save_checkpoint(args.output, {
             "epoch": epoch,
             "model_state_dict": model.state_dict(),
@@ -217,6 +219,8 @@ def main() -> None:
             "class_names": train_set.class_names,
             "train_loss": train_average,
             "validation_loss": val_average,
+            "validation_map50": metrics["map50"],
+            "validation_per_class_ap50": metrics["per_class_ap50"],
         })
 
 
