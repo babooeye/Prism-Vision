@@ -24,7 +24,7 @@ The first loss implementation uses deterministic nearest-center top-k assignment
 
 ## Native Windows app
 
-The initial Win32 application uses OpenCV for camera capture and image processing and ONNX Runtime for PrismFormer inference. See [Windows build instructions](app/windows/README.md). It currently has known alpha limitations: square image resize, class-agnostic NMS, one camera index, and inference on the UI timer. It has not yet passed a Windows build or clean-machine package test.
+The native Win32 application now has a File menu for selecting a PrismFormer ONNX model, camera start/stop controls, a dedicated latest-frame inference worker, class-aware NMS, persistent IoU tracking, and CIEDE2000 color labels. See [Windows build instructions](app/windows/README.md). It remains an alpha: camera index 0 only, square image resize, CPU inference, and no trained weights are bundled. The Windows CI workflow stages a portable build artifact only after a successful build and native tests.
 
 ## Open Images provenance
 
