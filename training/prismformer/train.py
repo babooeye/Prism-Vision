@@ -54,6 +54,7 @@ class CocoPrismDataset(Dataset):
         data = json.loads(annotation_file.read_text(encoding="utf-8"))
         categories = sorted(data.get("categories", []), key=lambda item: item["id"])
         self.category_to_index = {int(item["id"]): index for index, item in enumerate(categories)}
+        self.class_names = [str(item["name"]) for item in categories]
         if not self.category_to_index:
             raise ValueError(f"{annotation_file}: no categories defined")
         self.image_size = image_size
@@ -213,6 +214,7 @@ def main() -> None:
             "config": {"num_classes": classes, "width": args.width, "depth": args.depth,
                        "image_size": args.image_size, "seed": args.seed},
             "category_to_index": train_set.category_to_index,
+            "class_names": train_set.class_names,
             "train_loss": train_average,
             "validation_loss": val_average,
         })
