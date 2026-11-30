@@ -6,12 +6,16 @@
 #include "../core/color_matcher.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <cmath>
+#include <condition_variable>
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -25,7 +29,7 @@ struct Detection {
     int classId{};
 };
 
-struct AppState {
+struct Overlay {\n    std::uint64_t id{};\n    cv::Rect box;\n    std::string label;\n    std::string color;\n    float confidence{};\n};\n\nstruct AppState {
     Ort::Env env{ORT_LOGGING_LEVEL_WARNING, "PrismVision"};
     Ort::SessionOptions options;
     std::unique_ptr<Ort::Session> session;
@@ -203,90 +207,95 @@ void paint(HWND window, AppState& app) {
     EndPaint(window, &ps);
 }
 
+void inferenceLoop(AppState& app) {
+    std::uint64_t processedVersion = 0;
+    while (app.inferenceRunning.load()) {
+        cv::Mat inputFrame;
+        std::uint64_t version = 0;
+        {
+            std::unique_lock lock(app.inferenceMutex);
+            app.inferenceCv.wait(lock, [&] {
+                return !app.inferenceRunning.load() || app.pendingVersion > processedVersion;
+            });
+            if (!app.inferenceRunning.load()) break;
+            inputFrame = app.pendingFrame.clone();
+            version = app.pendingVersion;
+        }
+        try {
+            const auto detections = infer(app, inputFrame);
+            std::vector<prism::TrackView> candidates;
+            candidates.reserve(detections.size());
+            for (const auto& detection : detections)
+                candidates.push_back({0, detection.box, detection.score, detection.classId});
+            const auto tracks = app.tracker.update(candidates);
+            std::vector<Overlay> nextOverlays;
+            nextOverlays.reserve(tracks.size());
+            for (const auto& track : tracks) {
+                const std::string name = track.classId < static_cast<int>(app.classNames.size())
+                    ? app.classNames[static_cast<size_t>(track.classId)]
+                    : "class " + std::to_string(track.classId);
+                const auto color = app.colorMatcher.match(inputFrame, track.box);
+                nextOverlays.push_back({track.id, track.box, name, color.name, track.confidence});
+            }
+            {
+                std::lock_guard lock(app.inferenceMutex);
+                app.overlays = std::move(nextOverlays);
+                processedVersion = version;
+            }
+        } catch (const Ort::Exception&) {
+            app.inferenceFailed.store(true);
+            app.inferenceRunning.store(false);
+            std::lock_guard lock(app.inferenceMutex);
+            app.overlays.clear();
+            break;
+        }
+    }
+}
+
+void startInferenceWorker(AppState& app) {
+    if (!app.session) return;
+    app.inferenceRunning.store(true);
+    app.inferenceThread = std::thread([&app] { inferenceLoop(app); });
+}
+
+void stopInferenceWorker(AppState& app) {
+    app.inferenceRunning.store(false);
+    app.inferenceCv.notify_all();
+    if (app.inferenceThread.joinable()) app.inferenceThread.join();
+}
+
 void updateFrame(HWND window, AppState& app) {
     if (!app.camera.isOpened()) return;
     if (!app.camera.read(app.frame) || app.frame.empty()) return;
     app.display = app.frame.clone();
-    if (!app.session) cv::putText(app.display, "PrismFormer model not loaded", cv::Point(20, 36), cv::FONT_HERSHEY_SIMPLEX, 0.8, cv::Scalar(60, 190, 240), 2, cv::LINE_AA);
-    if (app.session) {
-        try {
-            const auto detections = infer(app, app.frame);
-            std::vector<prism::TrackView> candidates;
-            candidates.reserve(detections.size());
-            for (const auto& detection : detections) candidates.push_back({0, detection.box, detection.score, detection.classId});
-            const auto tracks = app.tracker.update(candidates);
-            for (const auto& detection : tracks) {
-                cv::rectangle(app.display, detection.box, cv::Scalar(70, 220, 150), 2, cv::LINE_AA);
-                std::string label = detection.classId < static_cast<int>(app.classNames.size())
-                    ? app.classNames[static_cast<size_t>(detection.classId)] : "class " + std::to_string(detection.classId);
-                const auto color = app.colorMatcher.match(app.frame, detection.box);
-                label = "#" + std::to_string(detection.id) + " " + label + " | " + color.name + " " + cv::format("%.2f", detection.confidence);
-                cv::putText(app.display, label, detection.box.tl() + cv::Point(0, -6),
-                            cv::FONT_HERSHEY_SIMPLEX, 0.55, cv::Scalar(70, 220, 150), 2, cv::LINE_AA);
-            }
-        } catch (const Ort::Exception& error) {
-            app.status = L"Inference error: " + widen(error.what());
-            app.session.reset();
+    if (!app.session) {
+        cv::putText(app.display, "PrismFormer model not loaded", cv::Point(20, 36),
+                    cv::FONT_HERSHEY_SIMPLEX, 0.8, cv::Scalar(60, 190, 240), 2, cv::LINE_AA);
+    } else if (app.inferenceFailed.load()) {
+        cv::putText(app.display, "PrismFormer inference stopped - check model contract",
+                    cv::Point(20, 36), cv::FONT_HERSHEY_SIMPLEX, 0.65,
+                    cv::Scalar(60, 190, 240), 2, cv::LINE_AA);
+    } else {
+        {
+            std::lock_guard lock(app.inferenceMutex);
+            app.pendingFrame = app.frame.clone();
+            ++app.pendingVersion;
+        }
+        app.inferenceCv.notify_one();
+
+        std::vector<Overlay> overlays;
+        {
+            std::lock_guard lock(app.inferenceMutex);
+            overlays = app.overlays;
+        }
+        for (const auto& item : overlays) {
+            cv::rectangle(app.display, item.box, cv::Scalar(70, 220, 150), 2, cv::LINE_AA);
+            const std::string label = "#" + std::to_string(item.id) + " " + item.label
+                + " | " + item.color + " " + cv::format("%.2f", item.confidence);
+            cv::putText(app.display, label, item.box.tl() + cv::Point(0, -6),
+                        cv::FONT_HERSHEY_SIMPLEX, 0.55, cv::Scalar(70, 220, 150), 2, cv::LINE_AA);
         }
     }
     InvalidateRect(window, nullptr, FALSE);
 }
 
-LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
-    switch (message) {
-    case WM_CREATE:
-        SetTimer(window, kTimerId, kTimerMs, nullptr);
-        return 0;
-    case WM_TIMER:
-        if (g_app) updateFrame(window, *g_app);
-        return 0;
-    case WM_PAINT:
-        if (g_app) paint(window, *g_app);
-        return 0;
-    case WM_DESTROY:
-        KillTimer(window, kTimerId);
-        if (g_app && g_app->camera.isOpened()) g_app->camera.release();
-        PostQuitMessage(0);
-        return 0;
-    default:
-        return DefWindowProcW(window, message, wParam, lParam);
-    }
-}
-}
-
-int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCommand) {
-    g_app = std::make_unique<AppState>();
-    const auto directory = executableDirectory();
-    std::filesystem::path modelPath = commandLine && *commandLine
-        ? std::filesystem::path(commandLine) : directory / "prismformer.onnx";
-    if (std::filesystem::exists(modelPath)) loadModel(*g_app, modelPath);
-    else g_app->status = L"Prism Vision | Place prismformer.onnx beside the app or pass its path";
-
-    g_app->camera.open(0, cv::CAP_MSMF);
-    if (!g_app->camera.isOpened()) {
-        g_app->camera.open(0);
-        g_app->status = L"Camera unavailable | Check permissions and camera connection";
-    } else if (!g_app->session) {
-        g_app->status = L"Camera ready | Add a validated PrismFormer ONNX model to enable detection";
-    }
-
-    WNDCLASSW wc{};
-    wc.lpfnWndProc = windowProc;
-    wc.hInstance = instance;
-    wc.lpszClassName = L"PrismVisionWindow";
-    wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
-    wc.hbrBackground = reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
-    if (!RegisterClassW(&wc)) return 1;
-    HWND window = CreateWindowExW(0, wc.lpszClassName, L"Prism Vision",
-        WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1100, 720,
-        nullptr, nullptr, instance, nullptr);
-    if (!window) return 1;
-    ShowWindow(window, showCommand);
-    UpdateWindow(window);
-    MSG message{};
-    while (GetMessageW(&message, nullptr, 0, 0) > 0) {
-        TranslateMessage(&message);
-        DispatchMessageW(&message);
-    }
-    return static_cast<int>(message.wParam);
-}
