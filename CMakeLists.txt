@@ -17,7 +17,7 @@ add_executable(PrismVision WIN32
 )
 target_compile_definitions(PrismVision PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_include_directories(PrismVision PRIVATE ${OpenCV_INCLUDE_DIRS})
-target_link_libraries(PrismVision PRIVATE ${OpenCV_LIBS} onnxruntime::onnxruntime user32 gdi32)
+target_link_libraries(PrismVision PRIVATE ${OpenCV_LIBS} onnxruntime::onnxruntime user32 gdi32 comdlg32)
 if(MSVC)
   target_compile_options(PrismVision PRIVATE /W4 /permissive- /EHsc)
 endif()
