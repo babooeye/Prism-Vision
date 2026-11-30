@@ -131,7 +131,7 @@ def main() -> int:
         "--validation-annotations", str(val_json), "--provenance", str(provenance),
         "--epochs", str(epochs), "--batch-size", str(batch), "--image-size", str(size),
         "--learning-rate", str(lr), "--width", str(width), "--depth", str(depth),
-        "--seed", str(seed), "--output", str(output)
+        "--seed", str(seed), "--device", device, "--output", str(output)
     ]
     if resume: command.append("--resume")
     print(f"\nRun ID: {run_id}\nDevice: {device.upper()}\nLog: {log_path}\nConfig: {config_path}\nCheckpoint: {output}")
