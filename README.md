@@ -16,6 +16,8 @@ The repository now contains a custom PrismFormer architecture, multi-scale loss 
 
 ## PrismFormer
 
+See [MODEL_CARD.md](MODEL_CARD.md) for architecture, intended use, validation status, and current limitations.
+
 See [the architecture and tensor contract](training/prismformer/README.md). The model combines CSP-style multi-scale convolutional features, deepest-level global attention, top-down/bottom-up feature fusion, and three detection heads. Its raw output is `[B, candidates, 5 + classes]`, with normalized center/size logits, objectness logits, and class logits.
 
 The first loss implementation uses deterministic nearest-center top-k assignment. It is a measurable baseline, not a claim that matching or accuracy is production-optimal.
