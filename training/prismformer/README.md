@@ -23,6 +23,23 @@ terms. The initial assignment is deterministic nearest-center top-k matching.
 This is a baseline assignment algorithm requiring measured evaluation and
 likely refinement before any production accuracy claim.
 
+## Training
+
+The trainer consumes COCO-format train/validation annotations and the provenance CSV produced by the Open Images helper. Each training image must have an explicit human-reviewed `training_use_approved=yes` manifest entry with source URL and license metadata. Validation images require source metadata but are not required to be marked as training-approved.
+
+Install `training/requirements.txt`, then run:
+
+```bash
+python -m training.prismformer.train \\
+  --dataset-root /path/to/dataset \\
+  --train-annotations /path/to/train.json \\
+  --validation-annotations /path/to/validation.json \\
+  --provenance /path/to/image_provenance.csv \\
+  --epochs 50 --batch-size 8 --image-size 640
+```
+
+COCO `file_name` paths are relative to `--dataset-root`. Checkpoints are atomically replaced after each epoch and contain model/optimizer state, class mapping, configuration, and losses. This starter trainer reports validation loss, not mAP; do not interpret loss as a detection accuracy score.
+
 ## ONNX
 
 Export a strict state-dict checkpoint with:
