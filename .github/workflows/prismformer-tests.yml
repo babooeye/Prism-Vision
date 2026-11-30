@@ -20,11 +20,13 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Install test dependency
-        run: python -m pip install --disable-pip-version-check pytest==8.3.5
+      - name: Install test dependencies
+        run: |
+          python -m pip install --disable-pip-version-check pytest==8.3.5
+          python -m pip install --disable-pip-version-check torch --index-url https://download.pytorch.org/whl/cpu
       - name: Compile available training and test modules
         run: python -m compileall -q training tests
       - name: Run available repository tests
         env:
           PYTHONPATH: training
-        run: python -m pytest -q tests/test_openimages_provenance.py
+        run: python -m pytest -q tests
