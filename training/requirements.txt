@@ -2,3 +2,4 @@ torch>=2.5
 numpy>=1.26
 Pillow>=11.0
 onnx>=1.17
+onnxscript>=0.2.0
