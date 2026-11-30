@@ -1,63 +1,143 @@
-"""Interactive Windows command launcher for PrismFormer training."""
+"""Guided Windows launcher with preflight checks, run configs, and durable logs."""
 from __future__ import annotations
-
-import subprocess
-import sys
+import json, os, subprocess, sys, time
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
-
 def ask(label: str, default: str | None = None) -> str:
-    suffix = f" [{default}]" if default else ""
-    value = input(f"{label}{suffix}: ").strip()
+    value = input(f"{label} [{default}]: " if default is not None else f"{label}: ").strip()
     return value or (default or "")
 
+def ask_int(label: str, default: int, minimum: int, multiple: int | None = None) -> int:
+    while True:
+        try:
+            value = int(ask(label, str(default)))
+            if value < minimum or (multiple and value % multiple): raise ValueError
+            return value
+        except ValueError:
+            print(f"Enter a whole number >= {minimum}" + (f" and divisible by {multiple}." if multiple else "."))
+
+def ask_float(label: str, default: float, minimum: float) -> float:
+    while True:
+        try:
+            value = float(ask(label, str(default)))
+            if value < minimum: raise ValueError
+            return value
+        except ValueError: print(f"Enter a number >= {minimum}.")
+
+def resolve_path(raw: str) -> Path:
+    path = Path(raw).expanduser()
+    return path.resolve() if path.is_absolute() else (ROOT / path).resolve()
+
+def device_preflight(torch) -> str:
+    print("\n--- Hardware preflight ---")
+    print(f"Python: {sys.version.split()[0]} | PyTorch: {torch.__version__} | CUDA build: {torch.version.cuda or 'CPU-only'}")
+    if not torch.cuda.is_available():
+        print("CUDA unavailable; this run will use CPU.")
+        return "cpu"
+    props = torch.cuda.get_device_properties(0)
+    print(f"GPU: {torch.cuda.get_device_name(0)} | Compute capability: {props.major}.{props.minor} | VRAM: {props.total_memory / 1024**3:.2f} GiB")
+    try:
+        probe = torch.randn((1, 3, 64, 64), device="cuda")
+        _ = (probe * probe).mean().item()
+        del probe
+        torch.cuda.synchronize()
+        print("CUDA allocation/kernel smoke test: PASS")
+        return "cuda"
+    except Exception as exc:
+        print(f"CUDA smoke test failed: {exc}\nFalling back to CPU.")
+        return "cpu"
 
 def main() -> int:
-    print("\nPrism Vision | PrismFormer Trainer\n")
-    print("This launcher only starts training after you provide an existing COCO dataset and reviewed provenance CSV.")
-    print("Training images must have training_use_approved=yes in that CSV.\n")
-    dataset = ask("Dataset root folder")
-    train_json = ask("Training COCO annotations JSON")
-    val_json = ask("Validation COCO annotations JSON")
-    provenance = ask("Reviewed provenance CSV")
-    if not all((dataset, train_json, val_json, provenance)):
-        print("All four paths are required. Nothing was started.")
+    print("\nPrism Vision | PrismFormer Developer Trainer")
+    print("Hardware preflight, reproducible settings, live console metrics, and durable logs.")
+    print("No dataset downloads or training start without your input.\n")
+    try: import torch
+    except ImportError:
+        print("PyTorch is missing. Run TRAINER_SETUP.bat first.")
         return 2
-
-    paths = [Path(p).expanduser() for p in (dataset, train_json, val_json, provenance)]
-    missing = [str(p) for p in paths if not p.exists()]
+    device = device_preflight(torch)
+    dataset = resolve_path(ask("Dataset root folder"))
+    train_json = resolve_path(ask("Training COCO annotations JSON"))
+    val_json = resolve_path(ask("Validation COCO annotations JSON"))
+    provenance = resolve_path(ask("Reviewed provenance CSV"))
+    missing = [p for p in (dataset, train_json, val_json, provenance) if not p.exists()]
     if missing:
-        print("These paths do not exist:")
-        for path in missing:
-            print(f"  - {path}")
+        print("Missing paths:")
+        for path in missing: print(f"  - {path}")
+        print("Nothing was started.")
         return 2
-
-    epochs = ask("Epochs", "50")
-    batch = ask("Batch size (start small on older GPUs)", "1")
-    image_size = ask("Image size (must be divisible by 32)", "320")
-    output = ask("Checkpoint output", "artifacts/prismformer.pt")
-    resume = ask("Resume from existing checkpoint? (y/N)", "N").lower() in {"y", "yes"}
-
+    if not dataset.is_dir():
+        print("Dataset root must be a folder. Nothing was started.")
+        return 2
+    print("\n--- Run settings ---")
+    epochs = ask_int("Epochs", 50, 1)
+    batch = ask_int("Batch size (start at 1 on GTX 960M)", 1, 1)
+    size = ask_int("Image size", 320, 64, 32)
+    lr = ask_float("Learning rate", 0.0003, 0.0000001)
+    width = ask_float("Model width multiplier", 0.5, 0.125)
+    depth = ask_float("Model depth multiplier", 0.5, 0.125)
+    seed = ask_int("Random seed", 2026, 0)
+    output = resolve_path(ask("Checkpoint file", "artifacts/prismformer.pt"))
+    resume = ask("Resume from this checkpoint? (y/N)", "N").lower() in {"y", "yes"}
+    if resume and not output.is_file():
+        print(f"Checkpoint not found: {output}")
+        return 2
+    run_id = datetime.now().strftime("%Y%m%d-%H%M%S")
+    run_dir = ROOT / "artifacts" / "runs" / run_id
+    run_dir.mkdir(parents=True, exist_ok=False)
+    log_path, config_path = run_dir / "training.log", run_dir / "run_config.json"
+    config = {
+        "run_id": run_id, "created_local": datetime.now().astimezone().isoformat(),
+        "device": device, "torch_version": torch.__version__, "cuda_version": torch.version.cuda,
+        "gpu_name": torch.cuda.get_device_name(0) if device == "cuda" else None,
+        "dataset_root": str(dataset), "train_annotations": str(train_json),
+        "validation_annotations": str(val_json), "provenance_csv": str(provenance),
+        "epochs": epochs, "batch_size": batch, "image_size": size, "learning_rate": lr,
+        "width": width, "depth": depth, "seed": seed, "checkpoint": str(output), "resume": resume
+    }
+    config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
     command = [
-        sys.executable, "-m", "training.prismformer.train",
-        "--dataset-root", str(paths[0]),
-        "--train-annotations", str(paths[1]),
-        "--validation-annotations", str(paths[2]),
-        "--provenance", str(paths[3]),
-        "--epochs", epochs,
-        "--batch-size", batch,
-        "--image-size", image_size,
-        "--output", output,
+        sys.executable, "-u", "-m", "training.prismformer.train",
+        "--dataset-root", str(dataset), "--train-annotations", str(train_json),
+        "--validation-annotations", str(val_json), "--provenance", str(provenance),
+        "--epochs", str(epochs), "--batch-size", str(batch), "--image-size", str(size),
+        "--learning-rate", str(lr), "--width", str(width), "--depth", str(depth),
+        "--seed", str(seed), "--output", str(output)
     ]
-    if resume:
-        command.append("--resume")
-    print("\nStarting PrismFormer training. Keep this window open.")
-    print("Checkpoint:", output)
-    print("Stop safely with Ctrl+C; the last completed epoch checkpoint remains saved.\n")
-    return subprocess.call(command, cwd=ROOT)
-
+    if resume: command.append("--resume")
+    print(f"\nRun ID: {run_id}\nDevice: {device.upper()}\nLog: {log_path}\nConfig: {config_path}\nCheckpoint: {output}")
+    print("Epoch metrics stream to this window and training.log. Ctrl+C stops the run.\n")
+    started, exit_code = time.time(), 1
+    try:
+        with log_path.open("w", encoding="utf-8", buffering=1) as log:
+            log.write(json.dumps(config, indent=2) + "\n\n")
+            process = subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
+                bufsize=1, env={**os.environ, "PYTHONUNBUFFERED": "1"})
+            assert process.stdout is not None
+            for line in process.stdout:
+                print(line, end="")
+                log.write(line)
+            exit_code = process.wait()
+    except KeyboardInterrupt:
+        print("\nStop requested; terminating trainer.")
+        if "process" in locals() and process.poll() is None:
+            process.terminate()
+            exit_code = process.wait()
+        else: exit_code = 130
+    except Exception as exc:
+        print(f"Launcher error: {exc}")
+        exit_code = 1
+    elapsed = time.time() - started
+    with log_path.open("a", encoding="utf-8") as log:
+        log.write(f"\nLauncher exit code: {exit_code}\nElapsed seconds: {elapsed:.1f}\n")
+    print(f"\nExit code: {exit_code} | elapsed: {elapsed / 60:.1f} minutes")
+    print(f"Log: {log_path}\nConfig: {config_path}")
+    print(f"Checkpoint: {output}" if exit_code == 0 else "Review the log; last completed epoch checkpoint is retained.")
+    return exit_code
 
 if __name__ == "__main__":
     raise SystemExit(main())
