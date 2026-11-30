@@ -1,0 +1,30 @@
+name: Prism Vision Windows build
+
+on:
+  push:
+    branches: [main, 'next/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure with vcpkg dependencies
+        shell: pwsh
+        run: |
+          cmake -S . -B build -A x64 "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+      - name: Build Release
+        run: cmake --build build --config Release --parallel
+      - name: Verify executable exists
+        shell: pwsh
+        run: |
+          if (!(Test-Path "build/Release/PrismVision.exe")) {
+            throw "PrismVision.exe was not produced"
+          }
