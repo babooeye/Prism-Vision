@@ -1,6 +1,7 @@
 #include <windows.h>
 #include <onnxruntime_cxx_api.h>
 #include <opencv2/opencv.hpp>
+#include <opencv2/dnn.hpp>
 #include "../core/iou_tracker.hpp"
 
 #include <algorithm>
@@ -187,6 +188,7 @@ void updateFrame(HWND window, AppState& app) {
     if (!app.camera.isOpened()) return;
     if (!app.camera.read(app.frame) || app.frame.empty()) return;
     app.display = app.frame.clone();
+    if (!app.session) cv::putText(app.display, "PrismFormer model not loaded", cv::Point(20, 36), cv::FONT_HERSHEY_SIMPLEX, 0.8, cv::Scalar(60, 190, 240), 2, cv::LINE_AA);
     if (app.session) {
         try {
             const auto detections = infer(app, app.frame);
