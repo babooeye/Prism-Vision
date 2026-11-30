@@ -31,6 +31,8 @@ class PrismFormerConfig:
             raise ValueError("width and depth multipliers must be positive")
         if self.attention_heads < 1:
             raise ValueError("attention_heads must be positive")
+        if not 0.0 <= self.dropout < 1.0:
+            raise ValueError("dropout must be in [0, 1)")
 
 
 def _channels(value: int, width: float) -> int:
@@ -133,6 +135,8 @@ class PrismFormer(nn.Module):
         super().__init__()
         self.config = config
         c1, c2, c3, c4, c5 = (_channels(v, config.width) for v in (32, 64, 128, 256, 512))
+        if c5 % config.attention_heads:
+            raise ValueError("deep feature channels must be divisible by attention_heads; adjust width or heads")
         repeats = max(1, round(2 * config.depth))
         self.stem = ConvNormAct(3, c1, 3, 2)
         self.stage2 = CSPStage(c1, c2, repeats)
