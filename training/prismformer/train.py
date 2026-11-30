@@ -227,7 +227,7 @@ def main() -> None:
         train_average = train_total / max(1, len(train_loader))
         val_average = val_total / max(1, len(val_loader))
         metrics = evaluate_map50(model, val_loader, classes, device, image_size=args.image_size)
-        print(f"epoch={epoch + 1}/{args.epochs} train_loss={train_average:.5f} val_loss={val_average:.5f} val_mAP50={metrics['map50']:.5f} device={device}")
+        print(f"epoch={epoch + 1}/{args.epochs} train_loss={train_average:.5f} val_loss={val_average:.5f} val_mAP50={metrics['map50']:.5f} device={device}", flush=True)
         save_checkpoint(args.output, {
             "epoch": epoch,
             "model_state_dict": model.state_dict(),
