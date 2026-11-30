@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -271,7 +272,9 @@ void inferenceLoop(AppState& app) {
 }
 
 void startInferenceWorker(AppState& app) {
-    if (!app.session || app.inferenceThread.joinable()) return;
+    if (!app.session || app.inferenceRunning.load()) return;
+    // An earlier inference failure can leave a completed but still-joinable thread.
+    if (app.inferenceThread.joinable()) app.inferenceThread.join();
     app.inferenceFailed.store(false);
     app.inferenceRunning.store(true);
     app.inferenceThread = std::thread([&app] { inferenceLoop(app); });
