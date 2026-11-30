@@ -22,6 +22,18 @@ if(MSVC)
   target_compile_options(PrismVision PRIVATE /W4 /permissive- /EHsc)
 endif()
 
+# Keep the build tree runnable without a separate Python or OpenCV installation.
+if(DEFINED VCPKG_INSTALLED_DIR AND DEFINED VCPKG_TARGET_TRIPLET)
+  add_custom_command(TARGET PrismVision POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+      "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/bin"
+      "$<TARGET_FILE_DIR:PrismVision>"
+    COMMENT "Copying native runtime DLL dependencies beside PrismVision.exe"
+  )
+  install(DIRECTORY "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/bin/"
+    DESTINATION . FILES_MATCHING PATTERN "*.dll")
+endif()
+
 install(TARGETS PrismVision RUNTIME DESTINATION .)
 
 include(CTest)
