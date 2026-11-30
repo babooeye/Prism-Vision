@@ -23,3 +23,11 @@ if(MSVC)
 endif()
 
 install(TARGETS PrismVision RUNTIME DESTINATION .)
+
+include(CTest)
+if(BUILD_TESTING)
+  add_executable(prism_tracker_tests tests/cpp/test_iou_tracker.cpp)
+  target_include_directories(prism_tracker_tests PRIVATE ${OpenCV_INCLUDE_DIRS})
+  target_link_libraries(prism_tracker_tests PRIVATE ${OpenCV_LIBS})
+  add_test(NAME prism_tracker_identity COMMAND prism_tracker_tests)
+endif()
