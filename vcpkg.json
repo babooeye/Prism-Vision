@@ -2,11 +2,7 @@
   "name": "prism-vision",
   "version-string": "0.1.0",
   "dependencies": [
-    {
-      "name": "opencv4",
-      "default-features": false,
-      "features": ["imgproc", "videoio", "dnn", "msmf", "win32-ui"]
-    },
+    "opencv4",
     "onnxruntime"
   ]
 }
