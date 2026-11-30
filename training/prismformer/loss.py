@@ -89,7 +89,12 @@ def prismformer_loss(
                 iou = _box_iou_xywh(predicted, repeated_target)
                 box_terms.append(1 - iou.mean())
 
-    obj_loss = F.binary_cross_entropy_with_logits(raw[..., 4], object_targets)
+    positive_count = object_targets.sum()
+    negative_count = object_targets.numel() - positive_count
+    positive_weight = (negative_count / positive_count.clamp_min(1.0)).clamp(1.0, 50.0)
+    obj_loss = F.binary_cross_entropy_with_logits(
+        raw[..., 4], object_targets, pos_weight=positive_weight
+    )
     positive = object_targets.bool()
     if positive.any():
         cls_loss = F.binary_cross_entropy_with_logits(raw[..., 5:][positive], class_targets[positive])
