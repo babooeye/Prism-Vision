@@ -1,0 +1,264 @@
+#include <windows.h>
+#include <onnxruntime_cxx_api.h>
+#include <opencv2/opencv.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace {
+constexpr int kInputSize = 640;
+constexpr UINT_PTR kTimerId = 1;
+constexpr int kTimerMs = 33;
+
+struct Detection {
+    cv::Rect box;
+    float score{};
+    int classId{};
+};
+
+struct AppState {
+    Ort::Env env{ORT_LOGGING_LEVEL_WARNING, "PrismVision"};
+    Ort::SessionOptions options;
+    std::unique_ptr<Ort::Session> session;
+    Ort::AllocatorWithDefaultOptions allocator;
+    std::string inputName;
+    std::string outputName;
+    std::vector<std::string> classNames;
+    cv::VideoCapture camera;
+    cv::Mat frame;
+    cv::Mat display;
+    std::wstring status{L"Prism Vision | Select a PrismFormer ONNX model"};
+    bool ready{false};
+};
+
+std::unique_ptr<AppState> g_app;
+
+std::wstring widen(const std::string& value) {
+    if (value.empty()) return {};
+    const int count = MultiByteToWideChar(CP_UTF8, 0, value.c_str(), -1, nullptr, 0);
+    std::wstring result(static_cast<size_t>(count), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, value.c_str(), -1, result.data(), count);
+    if (!result.empty() && result.back() == L'\0') result.pop_back();
+    return result;
+}
+
+std::filesystem::path executableDirectory() {
+    std::wstring path(32768, L'\0');
+    const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+    path.resize(length);
+    return std::filesystem::path(path).parent_path();
+}
+
+bool loadModel(AppState& app, const std::filesystem::path& modelPath) {
+    try {
+        app.options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
+        app.options.SetIntraOpNumThreads(2);
+        app.session = std::make_unique<Ort::Session>(app.env, modelPath.c_str(), app.options);
+        if (app.session->GetInputCount() != 1 || app.session->GetOutputCount() != 1) {
+            app.status = L"Model contract error: expected one input and one output";
+            app.session.reset();
+            return false;
+        }
+        auto input = app.session->GetInputNameAllocated(0, app.allocator);
+        auto output = app.session->GetOutputNameAllocated(0, app.allocator);
+        app.inputName = input.get();
+        app.outputName = output.get();
+        const auto inputShape = app.session->GetInputTypeInfo(0).GetTensorTypeAndShapeInfo().GetShape();
+        if (inputShape.size() != 4 || (inputShape[1] > 0 && inputShape[1] != 3)) {
+            app.status = L"Model input must be NCHW RGB";
+            app.session.reset();
+            return false;
+        }
+        std::ifstream names(modelPath.parent_path() / "classes.txt");
+        std::string line;
+        while (std::getline(names, line)) if (!line.empty()) app.classNames.push_back(line);
+        app.status = L"PrismFormer loaded | waiting for camera";
+        return true;
+    } catch (const Ort::Exception& error) {
+        app.status = L"Model load failed: " + widen(error.what());
+        app.session.reset();
+        return false;
+    }
+}
+
+std::vector<Detection> infer(AppState& app, const cv::Mat& bgr) {
+    std::vector<Detection> detections;
+    if (!app.session || bgr.empty()) return detections;
+
+    cv::Mat resized, rgb, floatImage;
+    cv::resize(bgr, resized, cv::Size(kInputSize, kInputSize));
+    cv::cvtColor(resized, rgb, cv::COLOR_BGR2RGB);
+    rgb.convertTo(floatImage, CV_32FC3, 1.0 / 255.0);
+
+    std::vector<float> input(static_cast<size_t>(3 * kInputSize * kInputSize));
+    for (int y = 0; y < kInputSize; ++y) {
+        const auto* row = floatImage.ptr<cv::Vec3f>(y);
+        for (int x = 0; x < kInputSize; ++x) {
+            const size_t pixel = static_cast<size_t>(y * kInputSize + x);
+            input[pixel] = row[x][0];
+            input[static_cast<size_t>(kInputSize * kInputSize) + pixel] = row[x][1];
+            input[static_cast<size_t>(2 * kInputSize * kInputSize) + pixel] = row[x][2];
+        }
+    }
+
+    const std::array<int64_t, 4> inputShape{1, 3, kInputSize, kInputSize};
+    auto memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
+    auto tensor = Ort::Value::CreateTensor<float>(memory, input.data(), input.size(), inputShape.data(), inputShape.size());
+    const char* inputNames[] = {app.inputName.c_str()};
+    const char* outputNames[] = {app.outputName.c_str()};
+    auto outputs = app.session->Run(Ort::RunOptions{nullptr}, inputNames, &tensor, 1, outputNames, 1);
+    if (outputs.empty() || !outputs[0].IsTensor()) return detections;
+
+    auto info = outputs[0].GetTensorTypeAndShapeInfo();
+    const auto shape = info.GetShape();
+    if (shape.size() != 3 || shape[0] != 1 || shape[2] < 6) return detections;
+    const size_t candidates = static_cast<size_t>(shape[1]);
+    const size_t channels = static_cast<size_t>(shape[2]);
+    const float* values = outputs[0].GetTensorData<float>();
+    std::vector<cv::Rect> boxes;
+    std::vector<float> scores;
+    std::vector<int> labels;
+
+    for (size_t i = 0; i < candidates; ++i) {
+        const float* p = values + i * channels;
+        const auto sigmoid = [](float v) { return 1.0f / (1.0f + std::exp(-std::clamp(v, -30.0f, 30.0f))); };
+        const float objectness = sigmoid(p[4]);
+        float bestClass = 0.0f;
+        int bestLabel = 0;
+        for (size_t c = 5; c < channels; ++c) {
+            const float score = sigmoid(p[c]);
+            if (score > bestClass) { bestClass = score; bestLabel = static_cast<int>(c - 5); }
+        }
+        const float score = objectness * bestClass;
+        if (score < 0.30f) continue;
+        const float cx = sigmoid(p[0]) * static_cast<float>(bgr.cols);
+        const float cy = sigmoid(p[1]) * static_cast<float>(bgr.rows);
+        const float width = sigmoid(p[2]) * static_cast<float>(bgr.cols);
+        const float height = sigmoid(p[3]) * static_cast<float>(bgr.rows);
+        const int left = std::clamp(static_cast<int>((cx - width * 0.5f)), 0, bgr.cols - 1);
+        const int top = std::clamp(static_cast<int>((cy - height * 0.5f)), 0, bgr.rows - 1);
+        const int right = std::clamp(static_cast<int>((cx + width * 0.5f)), left + 1, bgr.cols);
+        const int bottom = std::clamp(static_cast<int>((cy + height * 0.5f)), top + 1, bgr.rows);
+        boxes.emplace_back(left, top, right - left, bottom - top);
+        scores.push_back(score);
+        labels.push_back(bestLabel);
+    }
+
+    std::vector<int> kept;
+    cv::dnn::NMSBoxes(boxes, scores, 0.30f, 0.45f, kept);
+    for (const int index : kept) detections.push_back({boxes[index], scores[index], labels[index]});
+    return detections;
+}
+
+void paint(HWND window, AppState& app) {
+    PAINTSTRUCT ps{};
+    HDC dc = BeginPaint(window, &ps);
+    RECT client{};
+    GetClientRect(window, &client);
+    if (!app.display.empty()) {
+        cv::Mat rgb;
+        cv::cvtColor(app.display, rgb, cv::COLOR_BGR2RGB);
+        BITMAPINFO info{};
+        info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        info.bmiHeader.biWidth = rgb.cols;
+        info.bmiHeader.biHeight = -rgb.rows;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 24;
+        info.bmiHeader.biCompression = BI_RGB;
+        StretchDIBits(dc, 0, 0, client.right, client.bottom, 0, 0, rgb.cols, rgb.rows,
+                      rgb.data, &info, DIB_RGB_COLORS, SRCCOPY);
+    } else {
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, RGB(220, 230, 245));
+        DrawTextW(dc, app.status.c_str(), -1, &client, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    }
+    EndPaint(window, &ps);
+}
+
+void updateFrame(HWND window, AppState& app) {
+    if (!app.camera.isOpened()) return;
+    if (!app.camera.read(app.frame) || app.frame.empty()) return;
+    app.display = app.frame.clone();
+    if (app.session) {
+        try {
+            const auto detections = infer(app, app.frame);
+            for (const auto& detection : detections) {
+                cv::rectangle(app.display, detection.box, cv::Scalar(70, 220, 150), 2, cv::LINE_AA);
+                std::string label = detection.classId < static_cast<int>(app.classNames.size())
+                    ? app.classNames[static_cast<size_t>(detection.classId)] : "class " + std::to_string(detection.classId);
+                label += " " + cv::format("%.2f", detection.score);
+                cv::putText(app.display, label, detection.box.tl() + cv::Point(0, -6),
+                            cv::FONT_HERSHEY_SIMPLEX, 0.55, cv::Scalar(70, 220, 150), 2, cv::LINE_AA);
+            }
+        } catch (const Ort::Exception& error) {
+            app.status = L"Inference error: " + widen(error.what());
+            app.session.reset();
+        }
+    }
+    InvalidateRect(window, nullptr, FALSE);
+}
+
+LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    switch (message) {
+    case WM_CREATE:
+        SetTimer(window, kTimerId, kTimerMs, nullptr);
+        return 0;
+    case WM_TIMER:
+        if (g_app) updateFrame(window, *g_app);
+        return 0;
+    case WM_PAINT:
+        if (g_app) paint(window, *g_app);
+        return 0;
+    case WM_DESTROY:
+        KillTimer(window, kTimerId);
+        if (g_app && g_app->camera.isOpened()) g_app->camera.release();
+        PostQuitMessage(0);
+        return 0;
+    default:
+        return DefWindowProcW(window, message, wParam, lParam);
+    }
+}
+}
+
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCommand) {
+    g_app = std::make_unique<AppState>();
+    const auto directory = executableDirectory();
+    std::filesystem::path modelPath = commandLine && *commandLine
+        ? std::filesystem::path(commandLine) : directory / "prismformer.onnx";
+    if (std::filesystem::exists(modelPath)) loadModel(*g_app, modelPath);
+    else g_app->status = L"Prism Vision | Place prismformer.onnx beside the app or pass its path";
+
+    g_app->camera.open(0, cv::CAP_MSMF);
+    if (!g_app->camera.isOpened()) {
+        g_app->camera.open(0);
+        g_app->status = L"Camera unavailable | Check permissions and camera connection";
+    } else if (!g_app->session) {
+        g_app->status = L"Camera ready | Add a validated PrismFormer ONNX model to enable detection";
+    }
+
+    WNDCLASSW wc{};
+    wc.lpfnWndProc = windowProc;
+    wc.hInstance = instance;
+    wc.lpszClassName = L"PrismVisionWindow";
+    wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    wc.hbrBackground = reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
+    if (!RegisterClassW(&wc)) return 1;
+    HWND window = CreateWindowExW(0, wc.lpszClassName, L"Prism Vision",
+        WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1100, 720,
+        nullptr, nullptr, instance, nullptr);
+    if (!window) return 1;
+    ShowWindow(window, showCommand);
+    UpdateWindow(window);
+    MSG message{};
+    while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+    }
+    return static_cast<int>(message.wParam);
+}
