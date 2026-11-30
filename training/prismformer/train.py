@@ -54,7 +54,10 @@ class CocoPrismDataset(Dataset):
                  image_size: int, *, require_training_approval: bool, augment: bool = False):
         data = json.loads(annotation_file.read_text(encoding="utf-8"))
         categories = sorted(data.get("categories", []), key=lambda item: item["id"])
-        self.category_to_index = {int(item["id"]): index for index, item in enumerate(categories)}
+        category_ids = [int(item["id"]) for item in categories]
+        if len(set(category_ids)) != len(category_ids):
+            raise ValueError(f"{annotation_file}: duplicate category IDs")
+        self.category_to_index = {category_id: index for index, category_id in enumerate(category_ids)}
         self.class_names = [str(item["name"]).strip() for item in categories]
         if len(set(self.class_names)) != len(self.class_names) or any(not name for name in self.class_names):
             raise ValueError("COCO category names must be non-empty and unique")
@@ -62,7 +65,11 @@ class CocoPrismDataset(Dataset):
             raise ValueError(f"{annotation_file}: no categories defined")
         self.image_size = image_size
         self.augment = augment
-        images = {int(item["id"]): item for item in data.get("images", [])}
+        image_rows = data.get("images", [])
+        image_ids = [int(item["id"]) for item in image_rows]
+        if len(set(image_ids)) != len(image_ids):
+            raise ValueError(f"{annotation_file}: duplicate image IDs")
+        images = {int(item["id"]): item for item in image_rows}
         annotations: dict[int, list[list[float]]] = {image_id: [] for image_id in images}
         for ann in data.get("annotations", []):
             if ann.get("iscrowd", 0):
@@ -169,8 +176,13 @@ def main() -> None:
                                  args.image_size, require_training_approval=True, augment=True)
     val_set = CocoPrismDataset(args.validation_annotations, args.dataset_root, provenance,
                                args.image_size, require_training_approval=False, augment=False)
-    if train_set.category_to_index != val_set.category_to_index:
-        raise ValueError("training and validation category ID mappings differ")
+    if train_set.category_to_index != val_set.category_to_index or train_set.class_names != val_set.class_names:
+        raise ValueError("training and validation category mappings or names differ")
+    train_paths = {path for path, _ in train_set.samples}
+    validation_paths = {path for path, _ in val_set.samples}
+    overlap = train_paths & validation_paths
+    if overlap:
+        raise ValueError(f"training and validation image leakage detected: {next(iter(overlap))}")
     classes = len(train_set.category_to_index)
     train_loader = DataLoader(train_set, batch_size=args.batch_size, shuffle=True,
                               num_workers=0, collate_fn=collate_batch)
