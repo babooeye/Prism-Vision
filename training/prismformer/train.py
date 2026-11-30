@@ -165,12 +165,17 @@ def main() -> None:
     parser.add_argument("--learning-rate", type=float, default=0.0003)
     parser.add_argument("--seed", type=int, default=2026)
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto",
+                        help="Training device; the Windows launcher passes its verified preflight choice.")
     args = parser.parse_args()
     if args.epochs < 1 or args.batch_size < 1 or args.image_size < 64 or args.image_size % 32:
         parser.error("epochs/batch-size must be positive; image-size must be >=64 and divisible by 32")
 
     seed_everything(args.seed)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    if args.device == "cuda" and not torch.cuda.is_available():
+        parser.error("--device cuda was requested, but PyTorch cannot access CUDA")
+    selected_device = args.device if args.device != "auto" else ("cuda" if torch.cuda.is_available() else "cpu")
+    device = torch.device(selected_device)
     provenance = load_provenance(args.provenance)
     train_set = CocoPrismDataset(args.train_annotations, args.dataset_root, provenance,
                                  args.image_size, require_training_approval=True, augment=True)
