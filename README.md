@@ -56,4 +56,8 @@ This verifies metadata coverage only. It does not inspect image bytes, verify li
 
 ## License
 
-Application source is licensed under MIT; see [LICENSE](LICENSE). This license does not grant rights to third-party datasets, source images, annotations, trademarks, or other externally supplied materials. Trained model weights require a separate documented data-provenance and licensing review before redistribution or commercial use.
+New Prism Vision and PrismFormer versions distributed by the project are proprietary; see [LICENSE](LICENSE). No general permission to use, modify, redistribute, sublicense, or sell future proprietary releases is granted without prior written permission from the copyright holder(s). GitHub's own Terms of Service still allow users to view and fork this public repository through GitHub's platform.
+
+Important: earlier versions and copies distributed with the MIT License remain subject to the MIT permissions already granted for those copies. Changing the repository license does not retroactively revoke those grants.
+
+The project license does not cover third-party dependencies, datasets, images, annotations, or trademarks. Any trained weights require a separate provenance and rights review before redistribution or commercial use.
