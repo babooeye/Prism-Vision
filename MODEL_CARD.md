@@ -33,4 +33,4 @@ The intended use is local camera/video object detection and visual tracking insi
 
 ## Licensing
 
-The application source is MIT licensed. That does not grant rights to external datasets, images, annotations, or trademarks. Any future weight release requires documented source provenance, rights review, dataset fingerprinting, and a reproducible evaluation report.
+New versions distributed by the project are proprietary under the repository's [LICENSE](LICENSE). Earlier copies distributed under MIT remain governed by the MIT permissions already granted for those copies. This project license does not grant rights to external datasets, images, annotations, trademarks, or third-party dependencies. Any future weight release requires documented source provenance, rights review, dataset fingerprinting, and a reproducible evaluation report.
