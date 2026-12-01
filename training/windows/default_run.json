@@ -1,0 +1,16 @@
+{
+  "dataset_root": "datasets/approved",
+  "train_annotations": "datasets/approved/annotations/instances_train.json",
+  "validation_annotations": "datasets/approved/annotations/instances_val.json",
+  "provenance_csv": "datasets/approved/provenance.csv",
+  "epochs": 30,
+  "batch_size": 1,
+  "image_size": 320,
+  "learning_rate": 0.0003,
+  "width": 0.5,
+  "depth": 0.5,
+  "seed": 2026,
+  "checkpoint": "artifacts/prismformer.pt",
+  "resume_if_checkpoint_exists": true,
+  "cpu_threads": 4
+}
