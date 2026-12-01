@@ -1,42 +1,40 @@
 # Windows trainer quick start
 
-The repository-root `TRAINER_SETUP.bat` and `TRAINER_START.bat` provide a guided local setup and developer launcher for PrismFormer.
+The Windows trainer has two launch paths:
+
+- **TRAINER_START.bat** — unattended, config-driven run. No runtime questions; lower-priority training process, persistent logs, automatic checkpoint resume.
+- **TRAINER_START_GUIDED.bat** — the original interactive developer launcher for changing run settings.
 
 ## Setup
 
-1. Install 64-bit Python 3.11 on Windows. Enable the Python Launcher (`py`).
-2. Put the repository on a drive with enough room for the virtual environment, dataset, and checkpoints.
+1. Install 64-bit Python 3.11 on Windows and enable the Python Launcher (`py`).
+2. Put the repository on a drive with room for the virtual environment, dataset, and checkpoints.
 3. Double-click `TRAINER_SETUP.bat`.
-4. Choose the CUDA 12.1 PyTorch build to attempt NVIDIA GPU training, or CPU-only for compatibility. The GTX 960M is an older GPU: the launcher performs a real CUDA allocation/kernel smoke test and selects CUDA only if it passes. A CUDA wheel alone does not prove GPU compatibility.
-5. Double-click `TRAINER_START.bat`.
+4. Choose the CUDA 12.1 PyTorch build to attempt NVIDIA GPU training, or CPU-only for compatibility. The launcher runs a real CUDA allocation/kernel test and falls back to CPU if it fails. An older GTX 960M may not work with a current CUDA wheel.
+5. Configure the four dataset paths in `training/windows/default_run.json` if your dataset is stored somewhere else.
+6. Double-click `TRAINER_START.bat`. It does not ask questions.
 
-Setup creates `.venv` inside the repository. It does not download datasets, approve image licenses, or start training. The final native Prism Vision application does not require Python.
+## Unattended run behavior
 
-## What the launcher does
+- Reads `training/windows/default_run.json`; defaults are 30 epochs, batch size 1, 320px input, and four CPU threads.
+- Checks dataset paths before starting. If the dataset is missing, exits clearly without training on fabricated or empty data.
+- Selects CUDA only after a real allocation/kernel smoke test; otherwise selects CPU.
+- Starts the training subprocess at Windows **BelowNormal** priority to keep the laptop more responsive for homework.
+- Writes `artifacts/runs/<run-id>/training.log`, `run_config.json`, and GPU telemetry when `nvidia-smi` is available.
+- Automatically resumes from `artifacts/prismformer.pt` when the checkpoint exists and the config allows it.
+- The model saves an atomic checkpoint after every completed epoch. Ctrl+C stops the run; the last completed epoch remains available.
 
-- Reports Python, PyTorch, CUDA build, GPU name, compute capability, and VRAM.
-- Runs a CUDA allocation/kernel smoke test before choosing the device; falls back to CPU if CUDA is unavailable or the test fails.
-- Validates dataset, annotation, and provenance paths before starting.
-- Prompts for epochs, batch size, image size, learning rate, model width/depth, seed, checkpoint path, and resume.
-- Streams epoch loss and validation mAP output to the console while writing the same output to a durable log.
-- Saves a timestamped `artifacts/runs/<run-id>/run_config.json` and `training.log` for reproducibility and debugging.
-- When `nvidia-smi` is available, samples GPU temperature, utilization, and VRAM usage every 10 seconds into `gpu_telemetry.csv`.
-- Uses unbuffered Python output so epoch metrics are not held in a console buffer.
+Keep the laptop plugged in and awake. Minimize the trainer window rather than closing it; closing the lid or allowing Windows to sleep will interrupt training. Do not delete the dataset or checkpoint while a run is active.
 
-## Dataset requirements
+## Dataset requirements — important
 
-Provide an existing COCO-format dataset root, training annotations JSON, validation annotations JSON, and reviewed provenance CSV. Every training image needs a matching row with non-empty `original_url` and `license_url`, and a human-reviewed `training_use_approved=yes`. Validation images need source metadata but do not need training approval. Train and validation images must not overlap.
+No real-world dataset is bundled yet. A valid dataset must contain COCO-format training and validation annotation JSON files, image files under the dataset root, and a reviewed `provenance.csv`. Every training image must have a matching row with non-empty `original_url` and `license_url`, plus `training_use_approved=yes`. Validation images need source metadata but do not need training approval. Train and validation images must not overlap.
 
-The launcher defaults to batch size 1 and image size 320 as conservative starting points for older hardware. These are starting values, not a guarantee the model fits. If CUDA reports out-of-memory, stop and retry with a smaller batch/image size or CPU.
-
-## Checkpoints and recovery
-
-The default checkpoint is `artifacts/prismformer.pt`. The trainer writes an atomic checkpoint after each completed epoch. Select resume to continue from that checkpoint. Keep the dataset and class mapping unchanged when resuming. Run logs and configs are separate from model checkpoints and are not a substitute for backing up the checkpoint itself.
+The current trainer refuses missing files and unapproved training images. Do not mark images approved unless you have checked their source and license. A synthetic smoke-test dataset, if added later, must remain explicitly separate from real model training.
 
 ## Current limits
 
 - This is a developer trainer, not a trained model or a Prism Vision application installer.
-- Metrics are reported at epoch boundaries, not as per-batch dashboard graphs.
-- GPU telemetry depends on the NVIDIA driver exposing `nvidia-smi`; if it is unavailable, training still runs and the launcher reports that telemetry could not be collected.
-- No dataset is bundled. Only use images whose training rights have been reviewed.
-- A successful setup or CI run does not establish model accuracy; representative training and held-out evaluation are still required.
+- No pretrained weights or external detector are used; PrismFormer initializes from scratch.
+- A successful setup or CI run does not establish accuracy. Representative training and held-out evaluation are still required.
+- GPU telemetry depends on the NVIDIA driver exposing `nvidia-smi`; training can continue without it.
