@@ -245,7 +245,7 @@ void inferenceLoop(AppState& app) {
             candidates.reserve(detections.size());
             for (const auto& detection : detections)
                 candidates.push_back({0, detection.box, detection.score, detection.classId});
-            const auto tracks = app.tracker.update(candidates);
+            const auto tracks = app.tracker.update(candidates, inputFrame);
             std::vector<Overlay> next;
             next.reserve(tracks.size());
             for (const auto& track : tracks) {
@@ -300,6 +300,7 @@ void startCamera(AppState& app) {
 void stopCamera(AppState& app) {
     stopInferenceWorker(app);
     if (app.camera.isOpened()) app.camera.release();
+    app.tracker.reset(); // Appearance memory is intentionally limited to one camera session.
     app.status = L"Camera stopped";
 }
 
