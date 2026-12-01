@@ -12,5 +12,5 @@
   "seed": 2026,
   "checkpoint": "artifacts/prismformer.pt",
   "resume_if_checkpoint_exists": true,
-  "cpu_threads": 4
+  "cpu_threads": "auto"
 }
