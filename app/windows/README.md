@@ -9,8 +9,14 @@ Python installation at runtime.
 - File menu starts and stops camera device index 0.
 - Camera preview remains on the UI thread while a dedicated worker performs
   inference on the newest available frame (older pending frames are replaced).
-- Class-aware non-maximum suppression, stable temporal IoU tracking, and
-  approximate color labels using CIELAB/CIEDE2000.
+- Class-aware non-maximum suppression, temporal tracking, and approximate
+  color labels using CIELAB/CIEDE2000.
+- Session-only appearance memory: HSV color histograms plus a normalized
+  low-resolution luminance signature help reconnect a recently missing object
+  when its visual appearance is similar and the match is unambiguous.
+- Track boxes are smoothed over time; recently missing tracks are retained for
+  up to 60 inference updates. Appearance memory is cleared when the camera
+  session stops or the model is reloaded.
 - Optional `classes.txt` beside the ONNX model supplies display names, one
   class per line. If absent, generic class IDs are shown.
 - A model may also be bundled at `models/prismformer.onnx` beside the
@@ -41,7 +47,12 @@ square 640x640 resize and CPU ONNX Runtime execution.
 
 ## Limitations and release gates
 
-This is an alpha shell, not a production release. Only camera index 0 is
+This is an alpha shell, not a production release. Appearance matching is a
+lightweight visual heuristic, not a learned re-identification embedding. It
+cannot reliably follow an object through major appearance changes, clothing
+changes, long absences, or different camera sessions; ambiguous matches are
+left unmatched rather than forcing an identity switch. No face recognition or
+persistent person identity database is implemented. Only camera index 0 is
 available; there is no GPU provider selector, letterbox transform, threshold
 configuration, installer, code signing, or clean-machine validation yet.
 The starter color palette is not a calibrated colorimeter: white balance,
