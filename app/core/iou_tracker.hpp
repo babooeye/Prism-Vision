@@ -108,7 +108,7 @@ public:
             if (!isUniqueBest(candidate.cost, bestTrack[candidate.track], secondTrack[candidate.track]) ||
                 !isUniqueBest(candidate.cost, bestDetection[candidate.detection],
                               secondDetection[candidate.detection])) continue;
-            applyObservation(candidate.track, candidate.detection, detections, observations);
+            applyObservation(candidate.track, candidate.detection, detections, observations, true);
             trackUsed[candidate.track] = true;
             detectionUsed[candidate.detection] = true;
         }
@@ -168,10 +168,12 @@ private:
 
     void applyObservation(std::size_t trackIndex, std::size_t detectionIndex,
                           const std::vector<TrackView>& detections,
-                          const std::vector<AppearanceFingerprint>& observations) {
+                          const std::vector<AppearanceFingerprint>& observations,
+                          bool reconnected = false) {
         auto& track = tracks_[trackIndex];
         const auto& detection = detections[detectionIndex];
-        track.view.box = blend(track.view.box, detection.box, settings_.smoothing);
+        track.view.box = reconnected ? detection.box :
+            blend(track.view.box, detection.box, settings_.smoothing);
         track.view.confidence = detection.confidence;
         track.missed = 0;
         updateAppearanceMemory(track.appearance, observations[detectionIndex],
