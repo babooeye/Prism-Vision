@@ -6,5 +6,13 @@ if not exist ".venv\Scripts\python.exe" (
   pause
   exit /b 1
 )
-.venv\Scripts\python.exe -m training.windows.launch_trainer
-if errorlevel 1 pause
+.venv\Scripts\python.exe -u training\windows\unattended_trainer.py
+set "TRAIN_EXIT=%ERRORLEVEL%"
+echo.
+if "%TRAIN_EXIT%"=="3" (
+  echo No training was started because the approved dataset is not installed yet.
+) else if not "%TRAIN_EXIT%"=="0" (
+  echo Trainer exited with code %TRAIN_EXIT%. Check the run log if one was created.
+)
+pause
+exit /b %TRAIN_EXIT%
