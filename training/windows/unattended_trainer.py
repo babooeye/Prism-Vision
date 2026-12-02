@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-HIGH_PRIORITY_CLASS = 0x00000080
+BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
 
 
 def resolve_path(value: str) -> Path:
@@ -117,13 +117,13 @@ def main() -> int:
     run_dir.mkdir(parents=True, exist_ok=False)
     log_path = run_dir / "training.log"
     requested_threads = config.get("cpu_threads", "auto")
-    cpu_threads = (os.cpu_count() or 1) if str(requested_threads).lower() == "auto" else max(1, int(requested_threads))
+    cpu_threads = min(4, os.cpu_count() or 1) if str(requested_threads).lower() == "auto" else max(1, int(requested_threads))
     run_config = {
         **config, "run_id": run_id, "resolved_paths": {k: str(v) for k, v in paths.items()},
         "device_selected": device, "torch_version": torch.__version__,
         "cuda_version": torch.version.cuda, "resume": resume,
         "started_local": datetime.now().astimezone().isoformat(),
-        "process_priority": "HIGH", "cpu_threads_resolved": cpu_threads
+        "process_priority": "BELOW_NORMAL", "cpu_threads_resolved": cpu_threads
     }
     (run_dir / "run_config.json").write_text(json.dumps(run_config, indent=2) + "\n", encoding="utf-8")
     command = [
@@ -140,14 +140,20 @@ def main() -> int:
         "--seed", str(config.get("seed", 2026)),
         "--device", device, "--output", str(checkpoint)
     ]
+    max_train_images = config.get("max_train_images")
+    max_validation_images = config.get("max_validation_images")
+    if max_train_images is not None:
+        command += ["--max-train-images", str(int(max_train_images))]
+    if max_validation_images is not None:
+        command += ["--max-validation-images", str(int(max_validation_images))]
     if resume:
         command.append("--resume")
 
     print(f"\nPrismFormer unattended run: {run_id}")
-    print(f"Device: {device.upper()} | Priority: HIGH | CPU threads: {cpu_threads}")
+    print(f"Device: {device.upper()} | Priority: BELOW NORMAL | CPU threads: {cpu_threads}")
     print(f"Log: {log_path}")
     print(f"Checkpoint: {checkpoint}")
-    print("Training may use all configured CPU threads and available GPU resources. High priority may make other apps less responsive. Keep the laptop plugged in and awake; closing the lid may suspend training.")
+    print("Training uses the configured CPU-thread cap and available GPU resources at below-normal process priority. Keep the laptop plugged in and awake; closing the lid may suspend training.")
     print("Press Ctrl+C here to stop. The last completed epoch checkpoint is retained.\n")
 
     stop = threading.Event()
@@ -160,8 +166,8 @@ def main() -> int:
     env = {**os.environ, "PYTHONUNBUFFERED": "1",
            "OMP_NUM_THREADS": str(cpu_threads),
            "MKL_NUM_THREADS": str(cpu_threads)}
-    # HIGH boosts training scheduling without REALTIME_PRIORITY_CLASS.
-    flags = HIGH_PRIORITY_CLASS if os.name == "nt" else 0
+    # Below-normal priority keeps the Windows desktop responsive during training.
+    flags = BELOW_NORMAL_PRIORITY_CLASS if os.name == "nt" else 0
     try:
         with log_path.open("w", encoding="utf-8", buffering=1) as log:
             log.write(json.dumps(run_config, indent=2) + "\n\n")
