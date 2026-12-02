@@ -51,7 +51,8 @@ def load_provenance(path: Path) -> dict[str, dict[str, str]]:
 
 class CocoPrismDataset(Dataset):
     def __init__(self, annotation_file: Path, image_root: Path, provenance: dict[str, dict[str, str]],
-                 image_size: int, *, require_training_approval: bool, augment: bool = False):
+                 image_size: int, *, require_training_approval: bool, augment: bool = False,
+                 max_images: int | None = None):
         data = json.loads(annotation_file.read_text(encoding="utf-8"))
         categories = sorted(data.get("categories", []), key=lambda item: item["id"])
         category_ids = [int(item["id"]) for item in categories]
@@ -63,6 +64,8 @@ class CocoPrismDataset(Dataset):
             raise ValueError("COCO category names must be non-empty and unique")
         if not self.category_to_index:
             raise ValueError(f"{annotation_file}: no categories defined")
+        if max_images is not None and max_images < 1:
+            raise ValueError("max_images must be positive when specified")
         self.image_size = image_size
         self.augment = augment
         image_rows = data.get("images", [])
@@ -108,11 +111,18 @@ class CocoPrismDataset(Dataset):
                 raise ValueError(f"provenance path mismatch for image {filename!r}")
             if not row.get("original_url", "").strip() or not row.get("license_url", "").strip():
                 raise ValueError(f"image {filename!r} has incomplete source metadata")
-            if require_training_approval and row.get("training_use_approved", "").strip().lower() not in {"yes", "true", "1"}:
-                raise ValueError(f"image {filename!r} is not human-approved for training")
+            approved = row.get("training_use_approved", "").strip().lower() in {"yes", "true", "1"}
+            if require_training_approval and not approved:
+                if max_images is None:
+                    raise ValueError(f"image {filename!r} is not human-approved for training")
+                # Benchmark mode may sample only explicitly approved images. It never
+                # changes approval metadata or includes unapproved images in training.
+                continue
             if not image_path.is_file():
                 raise ValueError(f"image file is missing: {image_path}")
             self.samples.append((image_path, annotations[image_id]))
+            if max_images is not None and len(self.samples) >= max_images:
+                break
         if not self.samples:
             raise ValueError(f"{annotation_file}: no usable images")
 
@@ -167,9 +177,17 @@ def main() -> None:
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto",
                         help="Training device; the Windows launcher passes its verified preflight choice.")
+    parser.add_argument("--max-train-images", type=int, default=None,
+                        help="Optional cap; when set, benchmark mode uses only explicitly approved training images.")
+    parser.add_argument("--max-validation-images", type=int, default=None,
+                        help="Optional validation image cap for short benchmark runs.")
     args = parser.parse_args()
     if args.epochs < 1 or args.batch_size < 1 or args.image_size < 64 or args.image_size % 32:
         parser.error("epochs/batch-size must be positive; image-size must be >=64 and divisible by 32")
+    if args.max_train_images is not None and args.max_train_images < 1:
+        parser.error("--max-train-images must be positive")
+    if args.max_validation_images is not None and args.max_validation_images < 1:
+        parser.error("--max-validation-images must be positive")
 
     seed_everything(args.seed)
     if args.device == "cuda" and not torch.cuda.is_available():
@@ -178,9 +196,13 @@ def main() -> None:
     device = torch.device(selected_device)
     provenance = load_provenance(args.provenance)
     train_set = CocoPrismDataset(args.train_annotations, args.dataset_root, provenance,
-                                 args.image_size, require_training_approval=True, augment=True)
+                                 args.image_size, require_training_approval=True, augment=True,
+                                 max_images=args.max_train_images)
     val_set = CocoPrismDataset(args.validation_annotations, args.dataset_root, provenance,
-                               args.image_size, require_training_approval=False, augment=False)
+                               args.image_size, require_training_approval=False, augment=False,
+                               max_images=args.max_validation_images)
+    print(f"Dataset samples selected: train={len(train_set)} validation={len(val_set)} classes={len(train_set.class_names)}",
+          flush=True)
     if train_set.category_to_index != val_set.category_to_index or train_set.class_names != val_set.class_names:
         raise ValueError("training and validation category mappings or names differ")
     train_paths = {path for path, _ in train_set.samples}
